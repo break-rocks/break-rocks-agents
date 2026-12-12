@@ -1,0 +1,2 @@
+# The exceptions of scripts/check-public-text.mjs, one per line: <path from the repository root> :: <text matched, or * for the whole file> :: <reason>
+news/scripts/check-public-text.mjs :: * :: the guard's own patterns
