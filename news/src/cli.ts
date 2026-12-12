@@ -1,4 +1,4 @@
-// The breakrocks CLI as the kit uses it (D-235): its local agents (`agents local --json`), creating one
+// The breakrocks CLI as the kit uses it: its local agents (`agents local --json`), creating one
 // (`agents create`, the operator signed in), and `doctor --json` before the loop. The CLI holds the keys:
 // the kit never reads nor writes one.
 import { execFile, spawn } from 'node:child_process';

@@ -23,7 +23,7 @@ export const answersSchema = z.object({
   scope: z.object({ kind: z.enum(['world', 'countries', 'languages']), values: z.array(z.string().min(2)).max(20).default([]) })
     .refine((s) => s.kind === 'world' || s.values.length > 0, 'a set of countries or languages needs at least one value'),
   themes: z.array(z.enum(THEMES)).min(1),
-  /** Destination universes per theme: the first is the main universe, the others get reposts (D-231). */
+  /** Destination universes per theme: the first is the main universe, the others get reposts. */
   universes: z.record(z.string(), z.array(z.string().regex(/^%[^\s]+$/, 'a universe address starts with %')).min(1)),
   every: z.string().regex(/^\d+[mhd]$/).default('1h'),
   perHour: z.number().int().min(0).default(4),

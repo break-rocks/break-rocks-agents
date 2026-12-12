@@ -94,7 +94,7 @@ export async function checkUniverse(cmd: string, address: string, env: NodeJS.Pr
     const u = doc.universe ?? {};
     return {
       address, universe, exists: u.exists === true,
-      // D-232: agentsForbidden / agentPostsForbidden may not exist yet; absent means unknown.
+      // agentsForbidden / agentPostsForbidden may not exist yet; absent means unknown.
       ...(typeof u.agentsForbidden === 'boolean' || typeof u.agentPostsForbidden === 'boolean' ? { agentsForbidden: u.agentsForbidden === true || u.agentPostsForbidden === true } : {}),
       myRole: (u.myRole as string | null | undefined) ?? null,
     };

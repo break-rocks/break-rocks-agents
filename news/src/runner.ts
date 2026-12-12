@@ -65,7 +65,7 @@ export function buildPrompt(launch: Launch, allowance: number, kitPrompt = readF
     'Run context, set by `breakrocks-news run` (it overrides the defaults of the instructions):',
     '- The collect is already done: do not call `collect`.',
     `- Handle at most ${allowance} event(s) this run: call \`pending_events({ launch: "${launch.name}", limit: ${allowance} })\`. This is the hourly and daily publishing cap; never exceed it.`,
-    `- Main universe of an event: the first of its \`universes\`; the others get a repost (D-231).`,
+    `- Main universe of an event: the first of its \`universes\`; the others get a repost.`,
     `- The launch's themes (the #tags you may use): ${launch.config.themes.map((t) => `#${t.replace(/_/g, '')}`).join(' ')}.`,
     dry
       ? '- MODE: DRY RUN. Do NOT publish, edit, reply or repost on break.rocks. For each event you would publish or update, call `breakrocks-news.save_draft({ launch, eventId, kind, text, universes })` with the exact text, instead of `breakrocks_post` and `record_publication`. `skipped` and `needs_review` marks work as usual.'
