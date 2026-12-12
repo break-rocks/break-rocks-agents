@@ -1,4 +1,4 @@
-// Optional decision model (D-252, pilot): AWS's Strands Decider 2B served locally by Ollama
+// Optional decision model (a pilot): AWS's Strands Decider 2B served locally by Ollama
 // (`ollama pull strands-decider`, Ollama >= 0.40 on Apple silicon). It answers true/false questions with a
 // probability (POST <url>/v1/systemone, question type `noul`), no text. Used beside the current methods:
 // it confirms or rejects the merges the clustering proposes, and the promo verdict of an article. It acts

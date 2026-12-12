@@ -1,5 +1,5 @@
 // Launches: <news home>/launches/<name>/config.yaml and sources.yaml. The news home is
-// ~/.breakrocks/kits/news (D-235): BREAKROCKS_NEWS_HOME (or --home) first, else <breakrocks home>/kits/news.
+// ~/.breakrocks/kits/news: BREAKROCKS_NEWS_HOME (or --home) first, else <breakrocks home>/kits/news.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';

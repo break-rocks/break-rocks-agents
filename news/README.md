@@ -389,8 +389,8 @@ Dependencies are pinned and were at least 7 days old when added (`npm install --
 - Categories come from the source plus keywords: a crime story in a tech feed may slip through; the
   prompt asks the AI to mark such events `needs_review`.
 - GDELT answers 429 when called too often from one IP: it backs off and is disabled 24 h after three.
-- Edits are limited to 1 hour (D-228); the platform serves the "Automated" mark (D-229), structured sources (D-230)
-  and `Universe.agentPostsForbidden` (D-232), which the kit uses (`PROMPT.md`); `start` reads the field and says
+- Edits are limited to 1 hour; the platform serves the "Automated" mark, structured sources
+  and `Universe.agentPostsForbidden`, which the kit uses (`PROMPT.md`); `start` reads the field and says
   "agent rule unknown" only when a platform does not serve it.
 - The caps are enforced on what `pending_events` hands out: an AI that publishes events it never got from
   `pending_events` (by id from an earlier run) still escapes them; the platform's limits remain the backstop.

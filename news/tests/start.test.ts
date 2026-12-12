@@ -206,7 +206,7 @@ describe('scheduling', () => {
   });
 });
 
-describe('D-235: local agents, the news home, doctor', () => {
+describe('local agents, the news home, doctor', () => {
   const fakeCli = (agents: { name: string; env: 'dev' | 'staging' | 'prod' }[], doctorOk = true) => {
     const made: string[] = [];
     const cli = {
