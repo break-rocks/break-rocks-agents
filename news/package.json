@@ -17,7 +17,7 @@
     "dev": "node --experimental-strip-types src/index.ts",
     "collect": "node dist/index.js collect",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . && node scripts/check-public-text.mjs",
+    "lint": "eslint . && node scripts/check-public-text.mjs && node scripts/check-swallowed-failures.mjs",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
     "eval:decider": "node --experimental-strip-types eval/decider.ts"

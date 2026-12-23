@@ -42,7 +42,10 @@ for (const file of files) {
     const bytes = readFileSync(path);
     if (bytes.includes(0)) continue; // a binary file
     text = bytes.toString('utf8');
-  } catch { continue; }
+  } catch (error) {
+    if (error.code === 'ENOENT') continue; // deleted in the working tree, not committed yet
+    throw error;
+  }
   for (const [where, content] of [[file, file], ...text.split('\n').map((l, i) => [`${file}:${i + 1}`, l])]) {
     for (const { name, re } of PATTERNS) {
       for (const m of content.matchAll(new RegExp(re.source, re.flags))) {
