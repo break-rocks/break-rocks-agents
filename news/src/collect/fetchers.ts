@@ -54,7 +54,8 @@ export function parseFeed(body: string): RawItem[] {
       return { url: link?.['@href'] ?? text(e.id), title: text(e.title), publishedAt: text(e.published) || text(e.updated) || undefined };
     });
   }
-  return [];
+  // A page of the site, a login or a consent wall answered with a 200: an error of the source, never "no news".
+  throw new Error(`not an RSS nor an Atom feed: ${body.trimStart().slice(0, 60).replace(/\s+/g, ' ')}`);
 }
 
 const GDELT_LANG: Record<string, string> = {
@@ -79,7 +80,8 @@ export const isGdeltRateLimit = (body: string) => !body.trimStart().startsWith('
 
 export function parseGdelt(body: string): RawItem[] {
   let doc: { articles?: { url: string; title: string; seendate?: string; domain?: string; language?: string; sourcecountry?: string }[] };
-  try { doc = JSON.parse(body); } catch { return []; } // GDELT answers rate limits in plain text
+  // GDELT tells its refusals (a query it does not accept) in plain text, with a 200; its rate limit is told apart before (isGdeltRateLimit).
+  try { doc = JSON.parse(body); } catch { throw new Error(`GDELT: ${body.trim().slice(0, 120).replace(/\s+/g, ' ')}`); }
   return (doc.articles ?? []).map((a) => {
     const d = a.seendate && /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(a.seendate);
     return {
