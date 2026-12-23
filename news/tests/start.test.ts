@@ -10,7 +10,7 @@ import { allowedTools, buildPrompt, codexMcpArgs, renderTemplate, TEMPLATES } fr
 import { cronLine, editCrontab, launchdPlist, systemdUnits } from '../src/schedule.js';
 import { ingest, openStore, pendingEvents, saveDraft } from '../src/service.js';
 import { answersFromExample, answersSchema, cronOf, loadCatalogue, mcpConfig, selectSources, splitCommand, writeLaunch } from '../src/setup.js';
-import { answersFromFlags, checkUniverse, chooseAgent, completeAnswers, parseFlags, type Io } from '../src/start.js';
+import { answersFromFlags, checkUniverse, chooseAgent, completeAnswers, describeCheck, parseFlags, type Io } from '../src/start.js';
 import { art, source } from './helpers.js';
 
 const answers = (over = {}) => answersSchema.parse({ name: 'mini', scope: { kind: 'languages', values: ['fr'] }, themes: ['tech'], universes: { tech: ['%tech', '%tech-fr'] }, ...over });
@@ -83,7 +83,7 @@ describe('flags and wizard', () => {
 
   it('asks for what is missing, re-asks a universe that forbids agents, confirms live', async () => {
     const { io, asked, printed } = fakeIo(['mini', 'languages', 'fr', 'tech', '%closed', '%tech', '30m', '3', '20', 't', 'claude', 'y', 'live', 'live']);
-    const a = await completeAnswers({ breakrocks: 'breakrocks', identity: { agent: 'herald', env: 'dev' } }, { home: home(), io, yes: false, skipUniverseCheck: false, existed: false, show: show({ '%closed': { exists: true, agentsForbidden: true }, '%tech': { exists: true } }) });
+    const a = await completeAnswers({ breakrocks: 'breakrocks', identity: { agent: 'herald', env: 'dev' } }, { home: home(), io, yes: false, skipUniverseCheck: false, existed: false, show: show({ '%closed': { exists: true, agentPostsForbidden: true }, '%tech': { exists: true } }) });
     expect(a).toMatchObject({ name: 'mini', scope: { kind: 'languages', values: ['fr'] }, themes: ['tech'], universes: { tech: ['%tech'] }, every: '30m', perHour: 3, perDay: 20, verification: 'to_confirm', mode: 'live', decider: true, identity: { agent: 'herald', env: 'dev' } });
     expect(printed.join('\n')).toMatch(/%closed: exists, FORBIDS AGENTS/);
     expect(printed.join('\n')).toMatch(/%tech: exists, agent rule unknown/);
@@ -98,10 +98,11 @@ describe('flags and wizard', () => {
     expect(b.mode).toBe('live');
   });
 
-  it('checks a universe through the CLI output, tolerating a missing agentsForbidden', async () => {
+  it('checks a universe through the CLI output, tolerating a missing agentPostsForbidden', async () => {
     expect(await checkUniverse('br', '%tech#ia', {}, async (_c, u) => ({ universe: { name: u, exists: true, myRole: null } }))).toEqual({ address: '%tech#ia', universe: '%tech', exists: true, myRole: null });
     expect((await checkUniverse('br', '%x', {}, async () => { throw new Error('not found'); })).error).toBe('not found');
     expect((await checkUniverse('br', '%x', {}, async () => ({ universe: { exists: true, agentPostsForbidden: true } }))).agentsForbidden).toBe(true);
+    expect(describeCheck(await checkUniverse('br', '%x', {}, async () => ({ universe: { exists: true, agentPostsForbidden: false } })))).toBe('%x: exists, agents allowed');
     expect((await checkUniverse('br', '%x', {}, async () => ({ error: { code: 'GRAPHQL_ERROR', message: 'Field undefined' } }))).error).toMatch(/GRAPHQL_ERROR/);
   });
 });
@@ -111,7 +112,7 @@ describe('runner templating', () => {
 
   it('renders claude without a shell: the prompt stays one argument', () => {
     const argv = renderTemplate(TEMPLATES.claude, vars);
-    expect(argv).toEqual(['claude', '-p', 'Run "it"; rm -rf /', '--mcp-config', '/l/.mcp.json', '--strict-mcp-config', '--allowedTools', 'mcp__breakrocks-news,mcp__breakrocks__breakrocks_universes_show,mcp__breakrocks__breakrocks_universes_conditions_show,mcp__breakrocks__breakrocks_posts_show,mcp__breakrocks__breakrocks_whoami']);
+    expect(argv).toEqual(['claude', '-p', 'Run "it"; rm -rf /', '--mcp-config', '/l/.mcp.json', '--strict-mcp-config', '--allowedTools', 'mcp__breakrocks-news,mcp__breakrocks__breakrocks_universes_show,mcp__breakrocks__breakrocks_universes_private_conditions,mcp__breakrocks__breakrocks_posts_show,mcp__breakrocks__breakrocks_whoami']);
     expect(allowedTools('live')).toBe('mcp__breakrocks-news,mcp__breakrocks');
   });
 

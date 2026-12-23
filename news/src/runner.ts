@@ -13,7 +13,7 @@ export const TEMPLATES: Record<'claude' | 'codex', string> = {
 };
 
 /** Read-only break.rocks tools a dry run may use. */
-const READ_TOOLS = ['breakrocks_universes_show', 'breakrocks_universes_conditions_show', 'breakrocks_posts_show', 'breakrocks_whoami'];
+const READ_TOOLS = ['breakrocks_universes_show', 'breakrocks_universes_private_conditions', 'breakrocks_posts_show', 'breakrocks_whoami'];
 
 export function allowedTools(mode: AgentSettings['mode']): string {
   return mode === 'live' ? 'mcp__breakrocks-news,mcp__breakrocks' : ['mcp__breakrocks-news', ...READ_TOOLS.map((t) => `mcp__breakrocks__${t}`)].join(',');
@@ -68,7 +68,7 @@ export function buildPrompt(launch: Launch, allowance: number, kitPrompt = readF
     `- Main universe of an event: the first of its \`universes\`; the others get a repost.`,
     `- The launch's themes (the #tags you may use): ${launch.config.themes.map((t) => `#${t.replace(/_/g, '')}`).join(' ')}.`,
     dry
-      ? '- MODE: DRY RUN. Do NOT publish, edit, reply or repost on break.rocks. For each event you would publish or update, call `breakrocks-news.save_draft({ launch, eventId, kind, text, universes })` with the exact text, instead of `breakrocks_post` and `record_publication`. `skipped` and `needs_review` marks work as usual.'
+      ? '- MODE: DRY RUN. Do NOT publish, edit, reply or repost on break.rocks. For each event you would publish or update, call `breakrocks-news.save_draft({ launch, eventId, kind, text, universes })` with the exact text, instead of `breakrocks_posts_create` and `record_publication`. `skipped` and `needs_review` marks work as usual.'
       : '- MODE: LIVE. Publish through the `breakrocks` MCP server and record every publication.',
     `- Stop at once if the file ${join(launch.dir, 'STOP')} exists (the kill switch).`,
     '- End with the short report of the instructions.',

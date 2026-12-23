@@ -11,8 +11,8 @@ mcp:
       command: node dist/index.js
     - name: breakrocks         # the break.rocks CLI: the only way to publish
       command: breakrocks mcp
-  publishes_with: [breakrocks_post, breakrocks_posts_edit, breakrocks_reply]
-scopes: [read universes, post, reply, edit own posts]
+  publishes_with: [breakrocks_posts_create, breakrocks_posts_edit, breakrocks_posts_reply, breakrocks_posts_repost]
+scopes: [read universes, post, reply, repost, edit own posts]
 settings:
   launches: launches/<name>/config.yaml and sources.yaml
   home: BREAKROCKS_NEWS_HOME   # optional folder holding your own launches/

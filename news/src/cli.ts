@@ -27,7 +27,7 @@ export function cliOf(cmd: string, env: NodeJS.ProcessEnv = process.env): Cli {
   return {
     localAgents: async () => {
       const r = await json(cmd, ['agents', 'local', '--json'], env) as LocalAgent[] | { error?: { code?: string; message?: string } };
-      if (!Array.isArray(r)) throw new Error(r.error?.code === 'UNKNOWN_COMMAND' ? `${cmd} has no local agents: update the breakrocks CLI to 0.14.0 or later` : r.error?.message ?? 'agents local failed');
+      if (!Array.isArray(r)) throw new Error(r.error?.code === 'UNKNOWN_COMMAND' ? `${cmd} has no local agents: update the breakrocks CLI to 0.25.0 or later` : r.error?.message ?? 'agents local failed');
       return r;
     },
     createAgent: (name) => new Promise((res, rej) => {
@@ -38,7 +38,7 @@ export function cliOf(cmd: string, env: NodeJS.ProcessEnv = process.env): Cli {
       const r = await json(cmd, ['doctor', '--json', ...(agent ? ['--agent', agent] : []), ...(environment ? ['--env', environment] : [])], env) as DoctorReport | { error?: { code?: string; message?: string } };
       if (!('checks' in r)) {
         const e = (r as { error?: { code?: string; message?: string } }).error;
-        if (e?.code === 'UNKNOWN_COMMAND') return { ok: false, checks: [{ name: 'version', status: 'fail', detail: `${cmd} has no doctor: update the breakrocks CLI to 0.14.0 or later` }] };
+        if (e?.code === 'UNKNOWN_COMMAND') return { ok: false, checks: [{ name: 'version', status: 'fail', detail: `${cmd} has no doctor: update the breakrocks CLI to 0.25.0 or later` }] };
         return { ok: false, checks: [{ name: 'doctor', status: 'fail', detail: `${e?.code ?? 'error'}: ${e?.message ?? ''}` }] };
       }
       return r;

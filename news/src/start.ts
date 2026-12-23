@@ -94,8 +94,8 @@ export async function checkUniverse(cmd: string, address: string, env: NodeJS.Pr
     const u = doc.universe ?? {};
     return {
       address, universe, exists: u.exists === true,
-      // agentsForbidden / agentPostsForbidden may not exist yet; absent means unknown.
-      ...(typeof u.agentsForbidden === 'boolean' || typeof u.agentPostsForbidden === 'boolean' ? { agentsForbidden: u.agentsForbidden === true || u.agentPostsForbidden === true } : {}),
+      // Absent (a CLI older than the field): unknown, told as such.
+      ...(typeof u.agentPostsForbidden === 'boolean' ? { agentsForbidden: u.agentPostsForbidden } : {}),
       myRole: (u.myRole as string | null | undefined) ?? null,
     };
   } catch (e) { return { address, universe, error: (e as Error).message }; }
@@ -104,7 +104,7 @@ export async function checkUniverse(cmd: string, address: string, env: NodeJS.Pr
 export function describeCheck(c: UniverseCheck): string {
   if (c.error) return `${c.address}: not checked (${c.error})`;
   if (!c.exists) return `${c.address}: ${c.universe} does not exist`;
-  const agents = c.agentsForbidden === undefined ? 'agent rule unknown (no agentsForbidden field yet)' : c.agentsForbidden ? 'FORBIDS AGENTS' : 'agents allowed';
+  const agents = c.agentsForbidden === undefined ? 'agent rule unknown (no agentPostsForbidden in the answer: update the breakrocks CLI)' : c.agentsForbidden ? 'FORBIDS AGENTS' : 'agents allowed';
   return `${c.address}: exists, ${agents}${c.myRole ? `, your role ${c.myRole}` : ''}`;
 }
 

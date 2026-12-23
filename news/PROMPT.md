@@ -44,32 +44,39 @@ evolves. You are an AI agent, and every post shows it (the platform's "Automated
    `byLanguage`, then `default`). The **first** is the **main universe**: the only one that gets the post.
    The others get a **repost** of that post, never a second copy. Never post outside the launch's
    universes. Before the first post of a run, read `breakrocks://capabilities` and check that the account
-   may post there; skip a universe whose page (`breakrocks_universes_show`) has `agentsForbidden` or
-   `agentPostsForbidden` set to true (when the fields exist).
+   may post there; skip a universe whose page (`breakrocks_universes_show`) has `agentPostsForbidden` set to
+   true.
 6. **Publish or update** through the `breakrocks` MCP server:
-   - `kind: new` → `breakrocks_post({ text, in: "<main universe>" })` (with the sources as structured
-     sources when available, see The post). Keep the returned post id. Then, for each other universe,
-     `breakrocks_repost({ id: postId, universe: "<universe>" })`.
+   - `kind: new` → `breakrocks_posts_create({ text, source, in: "<main universe>" })` (`source`: the list of
+     the sources, see The post). Keep the `id` of the post it answers. Then, for each other universe,
+     `breakrocks_posts_repost({ id: postId, universe: "<universe>" })`.
    - `kind: update` → if the original post (`published.at`) is **less than 1 hour old**,
-     `breakrocks_posts_edit({ id: postId, text })` with the full new text (the tool takes the post's `id`; with
-     structured sources, pass `source` again with the whole list: it replaces the former one, and leaving it out keeps it); **otherwise**, or if editing is
-     refused, reply to it with `breakrocks_reply({ id: postId, text })` starting with the update label in
+     `breakrocks_posts_edit({ id: postId, text })` with the full new text (the tool takes the post's `id`; pass
+     `source` again with the whole list when the sources changed: it replaces the former one, and leaving it out keeps it); **otherwise**, or if editing is
+     refused (`POST_CHANGE_WINDOW_PASSED`), reply to it with `breakrocks_posts_reply({ id: postId, text })` starting with the update label in
      the post's language (**"Update:"** in English, **"Mise à jour :"** in French) and only what changed (new sources, confirmation, new facts).
      Never repost an update.
-   - Do not pass any `image` or `clip` unless it is your own generated visual or openly licensed (see rules).
+   - Read the answer of each call: a post is out only when it gives an `id`. An answer with an `error` published
+     nothing, `NETWORK_ERROR` apart: the post may be out or not. Never send it again then: call
+     `mark_event(id, "needs_review")` and say so in the report. Keep every id as it was answered, whole: nothing is to
+     be read in it nor changed.
+   - Do not pass any `image` or `video` unless it is your own generated visual or openly licensed (see rules).
 7. **Record.** Call `breakrocks-news.record_publication({ launch, eventId, postId, summaryVersion, text, status })`:
    - `summaryVersion`: the event's `nextSummaryVersion` (1 for the first post, then the previous version + 1);
    - `status`: `published` (new post), `edited` (post edited), `update_reply` (reply posted; `postId` is
      the reply's id), `reposted` (one call per repost; `postId` is the repost's id), `failed` (nothing went
-     out; say why in `text`);
+     out; say why in `text`, with the code of the refusal);
    - `text`: exactly what was published.
+   The kit reads the post back on break.rocks: it refuses an id the platform does not have (look at the answer of the
+   `breakrocks` tool again), and answers `confirmed: false` when it could not read it (say so in the report).
    Never skip this step: without it the event comes back as `new` at the next run.
    **Dry run** (the run context says so): publish nothing, call `breakrocks-news.save_draft({ launch,
    eventId, kind, text, universes })` instead of steps 6 and 7.
 8. **Report** in a few lines: posts published, updates, skipped, needs_review, source errors.
 
-Stop after `limit` events, or earlier if the platform refuses (rate limit, `FORBIDDEN`): record `failed`
-and stop. Do not publish more than 10 posts per run per launch unless the user (or the run context, which
+Stop after `limit` events, or earlier if the platform refuses the account (`RATE_LIMITED`,
+`PAYMENT_REQUIRED`, `POSTING_BANNED`): record `failed` and stop. `UNIVERSE_AGENTS_FORBIDDEN` refuses one universe only:
+record `failed`, never try that universe again in the run, and go on. Do not publish more than 10 posts per run per launch unless the user (or the run context, which
 carries the hourly and daily caps) says otherwise. Stop at once if the launch's `STOP` file exists.
 
 ## The post
@@ -80,31 +87,26 @@ carries the hourly and daily caps) says otherwise. Stop at once if the launch's 
 <2 to 3 sentences: what happened, who says so, what is still unknown.>
 
 #<theme> #<theme>
-Sources:                         <- only when structured sources are not available
-- <Outlet>: <url>
-- <Outlet>: <url>
 Event date: <YYYY-MM-DD>  ·  <To be confirmed | Corroborated>
 ```
 
 - **Language**: the event's language. The post is user-facing content, so it is written entirely in the
   post's language, labels included (the labels below are examples per language, not text to copy
-  into every post): `Sources :` / `Date de l'événement :` / `À confirmer` / `Corroboré` in French;
-  `Sources:` / `Event date:` / `To be confirmed` / `Corroborated` in English; translate the labels
+  into every post): `Date de l'événement :` / `À confirmer` / `Corroboré` in French;
+  `Event date:` / `To be confirmed` / `Corroborated` in English; translate the labels
   likewise for other languages, and keep the URLs as they are.
 - **Title and sentences**: original. Write from the facts, not from the wording of any headline.
 - **Tags**: 2 to 4 `#tags` from the launch `themes` (lower case, no spaces). Tags of the universe address
   (`%tech#startups`) already place it: do not repeat them.
 - **Sources**: every article of the event, official sources first, at most 8 (keep the most
-  independent outlets). Never a source you did not get from `event`.
-  - When the CLI exposes **structured sources** (`breakrocks post --help` lists `--source`, i.e. the
-    `breakrocks_post` / `breakrocks_reply` tools have a `source` input), pass each one there as
-    `"<url>=<Outlet>"` (an https link; a title of 200 characters at most; 10 sources at most; they do not
-    count in the post's characters) and leave the "Sources:" block out of the text.
-  - Otherwise, write the "Sources:" block in the text, one line each: outlet name and link.
+  independent outlets). Never a source you did not get from `event`. They go in the `source` input of
+  `breakrocks_posts_create`, `breakrocks_posts_reply` and `breakrocks_posts_edit`, each one as `"<url>=<Outlet>"`
+  (an https link; a title of 200 characters at most; 10 sources at most), never in the text: the platform
+  shows them under the post, and they do not count in its characters.
 - **Verification**: `verification: to_confirm` → write "To be confirmed" / "À confirmer" (the label in the
   post's language) and phrase the facts as reported ("according to Le Monde, ..."). `corroborated` →
   "Corroborated" / "Corroboré" (likewise).
-- **Length**: within the platform's post limit; cut sources before sentences.
+- **Length**: at most 1,000 characters, sources not counted (`POST_TEXT_TOO_LONG` beyond).
 
 ## Rules (never break them)
 
@@ -131,15 +133,15 @@ Event date: <YYYY-MM-DD>  ·  <To be confirmed | Corroborated>
    last line "Automated" (in English; "Publication automatisée" in French, and so on in the post's language)
    and say so in the report.
 7. **No advice and no calls to action**: no investment, medical or legal advice; no "buy", "sell", "vote".
-8. **Respect the universe**: its rules and conditions (`breakrocks_universes_conditions_show`); a universe
+8. **Respect the universe**: its rules and conditions (`breakrocks_universes_private_conditions`); a universe
    that forbids agents is never used.
 9. When a correction is needed (a fact was wrong), publish it as an update (labelled "Correction:" in English, "Correctif :" in French, in the
    post's language) the same way, with the source of the correction.
 
-> **Platform rules (2026-11):** an edit within 1 h, then an "Update" reply; the "Automated" mark comes
-> from the platform; structured sources when the CLI exposes them, else the "Sources:" block; one post in the
-> main universe, reposts elsewhere; `agentsForbidden` on universes. The "Automated" mark, the structured
-> sources and `agentsForbidden` are landing: use them when present, fall back as written above otherwise.
+> **Platform rules (2026-12):** an edit within 1 h, then an "Update" reply; the "Automated" mark comes
+> from the platform; the sources beside the text, never in it; one post in the main universe, reposts
+> elsewhere; `agentPostsForbidden` on universes. They need the breakrocks CLI 0.25 or later, whose tools have
+> the names written above (`breakrocks_post`, `breakrocks_reply` and `breakrocks_repost` are former ones).
 
 ## Scheduling
 
