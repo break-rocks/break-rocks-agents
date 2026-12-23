@@ -19,6 +19,13 @@ export const isPlatformId = (id: string) => PLATFORM_ID.test(id);
 export interface RecordInput { eventId: string; postId: string; summaryVersion: number; text: string; status: Exclude<PublicationStatus, 'drafted'> }
 export interface RecordDeps { read?: (postId: string) => Promise<PostState>; sleep?: (ms: number) => Promise<void> }
 
+/**
+ * What the breakrocks CLI answers when it does not know the end of a request: no answer of the platform, or a request the
+ * platform was still working on (CONFLICT with errorInfo.requestInProgress). The post may be out: recorded as failed, its
+ * event would come back as new and go out twice.
+ */
+const END_NOT_KNOWN = /\bNETWORK_ERROR\b|\brequestInProgress\b/;
+
 /** How many times a post that is not found is read again, 2 seconds apart: it was published a moment ago. */
 const READS = 3;
 
@@ -33,7 +40,11 @@ function reader(launch: Launch): ((postId: string) => Promise<PostState>) | unde
  * with `confirmed: false`, which the loop reports.
  */
 export async function recordChecked(launch: Launch, input: RecordInput, deps: RecordDeps = {}) {
-  if (input.status === 'failed') return recordPublication(launch, input);
+  if (input.status === 'failed') {
+    const unknown = END_NOT_KNOWN.exec(input.text)?.[0];
+    if (unknown) throw new Error(`${unknown} is not a refusal: the post may be out or not. Nothing was recorded: never send it again, call mark_event(id, "needs_review") and say so in the report`);
+    return recordPublication(launch, input);
+  }
   if (!isPlatformId(input.postId)) throw new Error(`"${input.postId.slice(0, 80)}" is not the id of a break.rocks post: give the id breakrocks answered, or record the status failed if nothing went out`);
   const read = deps.read ?? reader(launch);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));

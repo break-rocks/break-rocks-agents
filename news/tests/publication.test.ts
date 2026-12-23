@@ -80,6 +80,17 @@ describe('record_publication', () => {
     expect(eventDetail(launch, ids[0]!)).toMatchObject({ event: { status: 'open' }, publications: [{ status: 'failed' }] });
   });
 
+  it('a post whose end is not known is no failure: refused, so that its event never goes out twice as new', async () => {
+    for (const text of ['NETWORK_ERROR: no answer from the platform', 'CONFLICT {"requestInProgress":true}', 'refused: CONFLICT, errorInfo.requestInProgress']) {
+      const { launch, ids } = await withEvents(1);
+      await expect(recordChecked(launch, input(ids[0]!, { postId: '', status: 'failed', text })), text).rejects.toThrow(/is not a refusal: .*needs_review/);
+      expect(eventDetail(launch, ids[0]!).publications).toEqual([]);
+    }
+    const { launch, ids } = await withEvents(1);
+    await recordChecked(launch, input(ids[0]!, { postId: '', status: 'failed', text: 'CONFLICT: the universe changed meanwhile' }));
+    expect(eventDetail(launch, ids[0]!).publications).toMatchObject([{ status: 'failed' }]);
+  });
+
   it('reads the post with the CLI, as the agent of the launch: found, missing, or an error that is neither', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cli-'));
     const cli = join(dir, 'breakrocks');

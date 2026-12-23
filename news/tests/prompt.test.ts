@@ -52,7 +52,9 @@ describe('the breakrocks MCP tools this kit names', () => {
   });
 
   it('tells apart a post refused, a post whose end is not known, and an id to keep whole', () => {
-    expect(prompt).toMatch(/`NETWORK_ERROR` apart: the post may be out or not\. Never send it again/);
+    const unknown = /An answer with an `error` published\s+nothing, two apart,.*?needs_review/s.exec(prompt)?.[0].replace(/\s+/g, ' ');
+    expect(unknown).toContain('`NETWORK_ERROR`, and `CONFLICT` whose `errorInfo` has `requestInProgress: true`');
+    expect(unknown).toContain('never send the post again then, never record it `failed`');
     for (const code of ['RATE_LIMITED', 'UNIVERSE_AGENTS_FORBIDDEN', 'POST_CHANGE_WINDOW_PASSED']) expect(prompt).toContain(`\`${code}\``);
     expect(prompt).toMatch(/Keep every id as it was answered, whole/);
   });
