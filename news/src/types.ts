@@ -171,6 +171,8 @@ export interface Publication {
   verification: Verification;
   sources: string[];
   recordedAt: string;
+  /** Whether the post was read back on break.rocks when it was recorded; absent: a draft, a failure, or recorded before the kit read them back. */
+  confirmed?: boolean;
 }
 
 export type PublicationStatus = 'published' | 'edited' | 'update_reply' | 'reposted' | 'drafted' | 'failed';

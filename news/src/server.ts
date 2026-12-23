@@ -2,7 +2,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { listLaunches, loadLaunch } from './config.js';
-import { collect, eventDetail, markEvent, pendingForAi, recordPublication, saveDraft } from './service.js';
+import { recordChecked } from './publication.js';
+import { collect, eventDetail, markEvent, pendingForAi, saveDraft } from './service.js';
 
 const VERSION = '0.3.0';
 
@@ -40,12 +41,12 @@ export function createServer(): McpServer {
   }, wrap(({ launch: name, id }: { launch: string; id: string }) => eventDetail(loadLaunch(name), id)));
 
   server.registerTool('record_publication', {
-    title: 'Record a publication', description: 'Records what was published for an event: the break.rocks post id, the summary version (1 for the first post, +1 at each update), the exact text, and the status (published: new post in the main universe; edited: the post was edited; update_reply: an "Update" reply was posted; reposted: the post was reposted into another universe, postId = the repost id; failed: nothing went out). Keeps the full history.',
+    title: 'Record a publication', description: 'Records what was published for an event: the break.rocks post id, the summary version (1 for the first post, +1 at each update), the exact text, and the status (published: new post in the main universe; edited: the post was edited; update_reply: an "Update" reply was posted; reposted: the post was reposted into another universe, postId = the repost id; failed: nothing went out, say why in text). Refuses a postId that is not an id of break.rocks, or that break.rocks does not show; answers confirmed: false when the post could not be read back. Keeps the full history.',
     inputSchema: {
       launch, eventId: z.string(), postId: z.string().describe('The post id returned by breakrocks (the reply id for update_reply)'),
       summaryVersion: z.number().int().min(1), text: z.string().min(1), status: z.enum(['published', 'edited', 'update_reply', 'reposted', 'failed']),
     },
-  }, wrap(({ launch: name, ...input }: { launch: string; eventId: string; postId: string; summaryVersion: number; text: string; status: 'published' | 'edited' | 'update_reply' | 'reposted' | 'failed' }) => recordPublication(loadLaunch(name), input)));
+  }, wrap(({ launch: name, ...input }: { launch: string; eventId: string; postId: string; summaryVersion: number; text: string; status: 'published' | 'edited' | 'update_reply' | 'reposted' | 'failed' }) => recordChecked(loadLaunch(name), input)));
 
   server.registerTool('save_draft', {
     title: 'Save a draft (dry run)', description: 'Dry run only: instead of publishing, save the exact post you would publish (or the update reply / edited text) for an event to launches/<launch>/drafts/. Records it (status drafted) so the event does not come back. Nothing is sent to break.rocks.',

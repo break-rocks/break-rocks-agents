@@ -15,10 +15,10 @@ export interface Cli {
   doctor(agent: string | undefined, env: string | undefined): Promise<DoctorReport>;
 }
 
-const json = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => new Promise<unknown>((res, rej) => {
+const json = (cmd: string, args: string[], env: NodeJS.ProcessEnv, timeout = 120_000) => new Promise<unknown>((res, rej) => {
   const [bin, ...pre] = splitCommand(cmd);
-  execFile(bin!, [...pre, ...args], { env, timeout: 120_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
-    if (stdout.trim()) { try { return res(JSON.parse(stdout)); } catch { /* below */ } }
+  execFile(bin!, [...pre, ...args], { env, timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+    if (stdout.trim()) { try { return res(JSON.parse(stdout)); } catch { /* best-effort: an answer that is not JSON is the error below, with what the CLI said */ } }
     rej(new Error((stderr || err?.message || 'the CLI did not answer JSON').trim().split('\n').at(-1)));
   });
 });
@@ -44,6 +44,16 @@ export function cliOf(cmd: string, env: NodeJS.ProcessEnv = process.env): Cli {
       return r;
     },
   };
+}
+
+export type PostState = 'found' | 'missing';
+
+/** Whether break.rocks shows the post [id] to the account of the launch; throws when the CLI could not tell. */
+export async function showPost(cmd: string, id: string, as: { agent?: string; environment?: string }, env: NodeJS.ProcessEnv = process.env): Promise<PostState> {
+  const r = await json(cmd, ['posts', 'show', id, '--json', ...(as.agent ? ['--agent', as.agent] : []), ...(as.environment ? ['--env', as.environment] : [])], env, 15_000) as { post?: { id?: string } | null; error?: { code?: string; message?: string } } | null;
+  if (r?.post?.id) return 'found';
+  if (r?.post === null || r?.error?.code === 'POST_NOT_FOUND') return 'missing';
+  throw new Error(r?.error ? `${r.error.code ?? 'error'}: ${r.error.message ?? ''}` : 'posts show answered no post');
 }
 
 /** The failures of a doctor report, one line each, for the message that stops the loop. */

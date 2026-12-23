@@ -51,6 +51,7 @@ const MIGRATIONS: [table: string, column: string, ddl: string][] = [
   ['source_state', 'backoff_until', 'TEXT'],
   ['source_state', 'consecutive_429', 'INTEGER'],
   ['source_state', 'disabled_until', 'TEXT'],
+  ['publications', 'confirmed', 'INTEGER'],
 ];
 
 type Row = Record<string, string | number | null>;
@@ -241,15 +242,21 @@ export class Store {
   setStatus(id: string, status: EventStatus) { this.db.prepare('UPDATE events SET status = ? WHERE id = ?').run(status, id); }
 
   addPublication(p: Publication) {
-    this.db.prepare('INSERT INTO publications (event_id, post_id, summary_version, text, status, verification, sources, recorded_at) VALUES (?,?,?,?,?,?,?,?)').run(
-      p.eventId, p.postId, p.summaryVersion, p.text, p.status, p.verification, JSON.stringify(p.sources), p.recordedAt);
+    this.db.prepare('INSERT INTO publications (event_id, post_id, summary_version, text, status, verification, sources, recorded_at, confirmed) VALUES (?,?,?,?,?,?,?,?,?)').run(
+      p.eventId, p.postId, p.summaryVersion, p.text, p.status, p.verification, JSON.stringify(p.sources), p.recordedAt, p.confirmed === undefined ? null : Number(p.confirmed));
   }
 
   publicationsOf(eventId: string): Publication[] {
-    return (this.db.prepare('SELECT * FROM publications WHERE event_id = ? ORDER BY seq').all(eventId) as Row[]).map((r) => ({
-      eventId: String(r.event_id), postId: String(r.post_id), summaryVersion: Number(r.summary_version), text: String(r.text),
-      status: r.status as PublicationStatus, verification: r.verification as Verification, sources: JSON.parse(String(r.sources)) as string[], recordedAt: String(r.recorded_at),
-    }));
+    return (this.db.prepare('SELECT * FROM publications WHERE event_id = ? ORDER BY seq').all(eventId) as Row[]).map(toPublication);
+  }
+
+  /** The number of the last publication recorded, and the publications recorded after [seq]: what one AI run recorded. */
+  lastPublication(): number { return Number((this.db.prepare('SELECT MAX(seq) n FROM publications').get() as Row).n ?? 0); }
+  publicationsAfter(seq: number): Publication[] { return (this.db.prepare('SELECT * FROM publications WHERE seq > ? ORDER BY seq').all(seq) as Row[]).map(toPublication); }
+
+  /** The events handed out whose summary version was never recorded, whatever its status: nothing says what became of them. */
+  unrecordedHandouts(): string[] {
+    return (this.db.prepare(`SELECT key FROM handouts WHERE key NOT IN (SELECT event_id || ':v' || summary_version FROM publications)`).all() as Row[]).map((r) => String(r.key));
   }
 
   /** Publications of [statuses] recorded since [since] (ISO): what the hourly and daily caps count. */
@@ -290,6 +297,14 @@ export class Store {
     const body = { event, aliases: this.aliasesOf(event.id), articles: this.articlesOf(id).map(({ tokens: _t, entities: _e, ...a }) => a), publications: this.publicationsOf(id) };
     writeFileSync(join(this.eventsDir, `${id}.json`), `${JSON.stringify(body, null, 2)}\n`);
   }
+}
+
+function toPublication(r: Row): Publication {
+  return {
+    eventId: String(r.event_id), postId: String(r.post_id), summaryVersion: Number(r.summary_version), text: String(r.text),
+    status: r.status as PublicationStatus, verification: r.verification as Verification, sources: JSON.parse(String(r.sources)) as string[], recordedAt: String(r.recorded_at),
+    ...(r.confirmed === null || r.confirmed === undefined ? {} : { confirmed: r.confirmed === 1 }),
+  };
 }
 
 function toArticle(r: Row): Article {

@@ -160,6 +160,9 @@ export function retryAfterMs(value: string | undefined, now: number): number | u
 /** The backoff after the [n]th consecutive 429: Retry-After if given, else 5 min doubling, at most 6 h. */
 export const backoffMs = (n: number, retryAfter?: number) => Math.max(retryAfter ?? 0, Math.min(6 * H, 5 * 60_000 * 2 ** Math.max(0, n - 1)));
 
+/** A file or a folder that is not there (no log yet, never ran), as opposed to one that cannot be read. */
+export const absent = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
+
 /** Purges a launch past its retention (store, event files, old logs and runs.jsonl lines). */
 export function purgeLaunch(launch: Launch, store: Store, now = new Date()) {
   const r = launch.config.retention ?? { articlesDays: 30, eventsDays: 180, logsDays: 30 };
@@ -170,13 +173,14 @@ export function purgeLaunch(launch: Launch, store: Store, now = new Date()) {
   const logCut = now.getTime() - r.logsDays * DAY;
   try {
     for (const f of readdirSync(logsDir)) if (statSync(join(logsDir, f)).mtimeMs < logCut) { rmSync(join(logsDir, f), { force: true }); logs++; }
-  } catch { /* no logs */ }
+  } catch (e) { if (!absent(e)) throw e; }
   const runs = join(launch.dir, 'data', 'runs.jsonl');
   try {
     const lines = readFileSync(runs, 'utf8').split('\n').filter(Boolean);
+    // A line that is not JSON (the disk full, a run killed while it wrote) tells nothing: it goes with the purge.
     const kept = lines.filter((l) => { try { return (JSON.parse(l) as { at: string }).at >= iso(r.logsDays); } catch { return false; } });
     if (kept.length !== lines.length) writeFileSync(runs, kept.length ? `${kept.join('\n')}\n` : '');
-  } catch { /* never ran */ }
+  } catch (e) { if (!absent(e)) throw e; }
   return { ...res, logs };
 }
 
@@ -231,8 +235,8 @@ export async function collect(launch: Launch, opts: CollectOptions = {}) {
         }
         if (res.notModified) { store.saveSourceState({ ...st, ...reset, lastFetchAt: collectedAt, lastStatus: '304' }); return { id: source.id, status: 'not_modified', http: 304 }; }
         if (!res.body) { store.saveSourceState({ ...st, lastFetchAt: collectedAt, lastStatus: String(res.status) }); return { id: source.id, status: 'error', http: res.status, error: `HTTP ${res.status}` }; }
-        if (source.type === 'gdelt') store.cache(url, res.body, collectedAt);
         const report = take(source, res.body, res.status);
+        if (source.type === 'gdelt') store.cache(url, res.body, collectedAt); // once read: a refusal is not kept as an answer
         store.saveSourceState({ sourceId: source.id, etag: res.etag, lastModified: res.lastModified, lastFetchAt: collectedAt, lastStatus: String(res.status), lastCount: report.items });
         return report;
       } catch (e) {
@@ -392,7 +396,7 @@ export function eventDetail(launch: Launch, id: string) {
   } finally { store.close(); }
 }
 
-export function recordPublication(launch: Launch, input: { eventId: string; postId: string; summaryVersion: number; text: string; status: PublicationStatus }) {
+export function recordPublication(launch: Launch, input: { eventId: string; postId: string; summaryVersion: number; text: string; status: PublicationStatus; confirmed?: boolean }) {
   const store = openStore(launch);
   try {
     const event = store.getEvent(input.eventId);

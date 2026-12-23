@@ -64,6 +64,12 @@ async function checkBeforeLoop(launch: Launch) {
   console.log(`breakrocks doctor: ${report.checks.map((c) => `${c.name} ${c.status}`).join(', ')}`);
 }
 
+/** The loop; with --once, its errors are the exit status too: the scheduler that runs it knows nothing else. */
+async function loop(launch: Launch, once: boolean) {
+  const last = await runLoop(launch, { once });
+  if (once && last?.errors.length) process.exitCode = 1;
+}
+
 async function main() {
   const { flags, positionals } = parseFlags(args);
   const name = positionals[0];
@@ -107,11 +113,11 @@ async function main() {
         io?.close();
         await checkBeforeLoop(loadLaunch(answers.name));
         console.log(`Starting the loop (Ctrl-C to stop, or: breakrocks-news stop ${answers.name}).`);
-        await runLoop(loadLaunch(answers.name), { once: !!flags.once });
+        await loop(loadLaunch(answers.name), !!flags.once);
       } finally { io?.close(); }
       return;
     }
-    case 'run': if (!name) break; await checkBeforeLoop(loadLaunch(name)); await runLoop(loadLaunch(name), { once: !!flags.once }); return;
+    case 'run': if (!name) break; await checkBeforeLoop(loadLaunch(name)); await loop(loadLaunch(name), !!flags.once); return;
     case 'status': {
       if (!name) break;
       const s = launchStatus(loadLaunch(name));
