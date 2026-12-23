@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { kitDir, loadLaunch, migrateKitLaunches, newsHome } from '../src/config.js';
-import { doctorGate } from '../src/cli.js';
+import { doctorGate, olderThan } from '../src/cli.js';
 import { acquireLock, allowance, LockedError, runCycle, runnerEnv } from '../src/loop.js';
 import { allowedTools, buildPrompt, codexMcpArgs, renderTemplate, TEMPLATES } from '../src/runner.js';
 import { cronLine, editCrontab, launchdPlist, systemdUnits } from '../src/schedule.js';
@@ -208,12 +208,12 @@ describe('scheduling', () => {
 });
 
 describe('local agents, the news home, doctor', () => {
-  const fakeCli = (agents: { name: string; env: 'dev' | 'staging' | 'prod' }[], doctorOk = true) => {
+  const fakeCli = (agents: { name: string; env: 'dev' | 'staging' | 'prod' }[], doctorOk = true, version: string | undefined = '0.25.0') => {
     const made: string[] = [];
     const cli = {
       localAgents: async () => agents.map((a) => ({ ...a, operatorId: 'op', agentId: `id-${a.name}`, keyStorage: 'keychain' })),
       createAgent: async (n: string) => { made.push(n); agents.push({ name: n, env: 'dev' }); },
-      doctor: async () => ({ ok: doctorOk, checks: doctorOk ? [{ name: 'schema', status: 'ok' as const, detail: '' }] : [{ name: 'schema', status: 'fail' as const, detail: 'The API of dev lacks Universe.agentPostsForbidden' }] }),
+      doctor: async () => ({ ok: doctorOk, version, checks: doctorOk ? [{ name: 'schema', status: 'ok' as const, detail: '' }] : [{ name: 'schema', status: 'fail' as const, detail: 'The API of dev lacks Universe.agentPostsForbidden' }] }),
     };
     return { cli, made };
   };
@@ -244,6 +244,13 @@ describe('local agents, the news home, doctor', () => {
   it('stops before the loop when doctor fails, with its reasons', async () => {
     await expect(doctorGate(fakeCli([], false).cli, 'herald', 'dev')).rejects.toThrow(/doctor failed for the agent "herald".*\n.*agentPostsForbidden/);
     await expect(doctorGate(fakeCli([]).cli, 'herald', 'dev')).resolves.toMatchObject({ ok: true });
+  });
+
+  it('stops before the loop on a CLI older than the tools of the kit, whatever its other checks say', async () => {
+    for (const ok of [true, false]) await expect(doctorGate(fakeCli([], ok, '0.24.3').cli, 'herald', 'dev')).rejects.toThrow(/the breakrocks CLI is 0\.24\.3, this kit needs 0\.25\.0 or later.*breakrocks update/);
+    await expect(doctorGate(fakeCli([], true, 'dev').cli, 'herald', 'dev')).rejects.toThrow(/does not tell its version \(dev\)/);
+    await expect(doctorGate(fakeCli([], true, '0.68.0').cli, 'herald', 'dev')).resolves.toMatchObject({ ok: true });
+    expect(['0.9.9', '0.24.9', '0.25.0', '0.25.0-beta.1', '1.0.0', 'x'].map((v) => olderThan(v, '0.25.0'))).toEqual([true, true, false, false, false, undefined]);
   });
 
   it('runs a local agent without any key in the environment', () => {

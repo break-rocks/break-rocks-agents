@@ -99,7 +99,7 @@ node dist/index.js start --yes --name fr-tech --languages fr --themes tech \
   AI run); `--verification corroborated|to-confirm`; `--mode dry-run|live`; `--runner claude|codex|custom`
   with `--runner-template`; `--agent <name>`, a local agent of the breakrocks CLI (`breakrocks agents
   local`), asked among them or made with `breakrocks agents create` when absent (with `--yes`, the only
-  local agent); `--breakrocks-cmd` (default: the `breakrocks` found on PATH, which must be 0.25 or later).
+  local agent); `--breakrocks-cmd` (default: the `breakrocks` found on PATH, which must be 0.25 or later: the loop does not start with an older one).
   `--from <file>` replays saved answers; `--from-example <name>` starts from an example; `--no-run` only
   writes. Deprecated, still read: `--operator-id`, `--agent-id`, `--agent-key-file` (move such a key into
   the keychain with `breakrocks agents import <name> --operator … --agent … --key <file>`).
