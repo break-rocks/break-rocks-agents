@@ -6,7 +6,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { frequencyMs, kitDir } from './config.js';
 import { allowedTools, buildPrompt, codexMcpArgs, renderTemplate, spawnRunner, TEMPLATES, type RunResult } from './runner.js';
-import { absent, capUsage, collect, COUNTED, openStore, pendingEvents } from './service.js';
+import { absent, capUsage, collect, COUNTED, hasWork, leaveToHuman, openStore, pendingEvents } from './service.js';
 import type { AgentSettings, Launch, PublicationStatus } from './types.js';
 
 export { COUNTED };
@@ -92,10 +92,12 @@ export async function runCycle(launch: Launch, deps: CycleDeps = {}): Promise<Ru
     // The events are grouped all the same, by their words only: one story may come out as two events.
     if (c.embedding && 'error' in c.embedding) entry.collect.errors.push({ id: 'embedding', error: `${c.embedding.error} (grouped lexically)` });
   } catch (e) { entry.errors.push(`collect: ${(e as Error).message}`); }
+  const review = openStore(launch);
+  try { toHuman(leaveToHuman(launch, review, now()), entry.errors); } finally { review.close(); }
   entry.pending = pendingEvents(launch, 1000).length;
   const used = capsUsed(launch, now());
   entry.caps = { usedHour: used.hour, usedDay: used.day, allowance: allowance(agent.limits, used.hour, used.day) };
-  if (!entry.pending || !entry.caps.allowance) return log(launch, entry);
+  if (!entry.pending || !entry.caps.allowance || !hasWork(launch, now())) return log(launch, entry);
   if (existsSync(stopFile(launch))) { entry.stopped = true; return log(launch, entry); }
   if (agent.mode === 'live' && !hasIdentity(agent)) { entry.errors.push('live mode without an agent (start --agent <name>): no AI run'); return log(launch, entry); }
 
@@ -125,14 +127,25 @@ export async function runCycle(launch: Launch, deps: CycleDeps = {}): Promise<Ru
   return log(launch, entry);
 }
 
+/** Told by the run that leaves them there: no later run says it again (status counts them under needs_review). */
+function toHuman(ids: string[], errors: string[]) {
+  if (ids.length) errors.push(`may be out or not, left to a human (needs_review; breakrocks-news reopen <launch> <event> once you know that nothing is out): ${ids.join(', ')}`);
+}
+
 const published = (launch: Launch) => {
   const store = openStore(launch);
-  try { return { seq: store.lastPublication(), handedOut: store.unrecordedHandouts() }; } finally { store.close(); }
+  try {
+    return {
+      seq: store.lastPublication(), handedOut: new Set(store.unrecordedHandouts().map((h) => `${h.key} ${h.at}`)), sent: new Set(store.openRequests().map((r) => `${r.requestId} ${r.tries}`)),
+      review: new Set(store.allEvents().filter((e) => e.status === 'needs_review').map((e) => e.id)),
+    };
+  } finally { store.close(); }
 };
 
 /**
  * What the AI recorded in its run, by status, never what it was handed out (that is `counted`, for the caps); what went
- * wrong with it goes to [errors]: a publication that failed, a post nobody could read back, an event nobody knows the end of.
+ * wrong with it goes to [errors]: a publication that failed, a post nobody could read back, a request or an event nobody
+ * knows the end of, whether it was handed out for the first time or again.
  */
 function outcome(launch: Launch, before: ReturnType<typeof published>, errors: string[]): Partial<Record<PublicationStatus, number>> {
   const store = openStore(launch);
@@ -143,8 +156,15 @@ function outcome(launch: Launch, before: ReturnType<typeof published>, errors: s
     for (const p of publications.filter((x) => x.status === 'failed')) errors.push(`not published: ${p.eventId}: ${p.text.replace(/\s+/g, ' ').slice(0, 200)}`);
     const unconfirmed = publications.filter((p) => p.confirmed === false).map((p) => p.postId);
     if (unconfirmed.length) errors.push(`recorded but not read back on break.rocks: ${unconfirmed.join(', ')}`);
-    const unknown = store.unrecordedHandouts().filter((k) => !before.handedOut.includes(k)).map((k) => k.replace(/:v\d+$/, ''));
+    const open = store.openRequests();
+    const inReview = new Set(store.allEvents().filter((e) => e.status === 'needs_review').map((e) => e.id));
+    const lost = open.filter((r) => !before.sent.has(`${r.requestId} ${r.tries}`) && !inReview.has(r.eventId));
+    if (lost.length) errors.push(`no known end, sent again by a later run under the same request id: ${lost.map((r) => `${r.eventId} (${r.act}${r.act === 'repost' ? ` into ${r.universe}` : ''})`).join(', ')}`);
+    const unrecorded = store.unrecordedHandouts();
+    const unknown = unrecorded.filter((h) => !before.handedOut.has(`${h.key} ${h.at}`) && !inReview.has(h.eventId) && !open.some((r) => r.eventId === h.eventId)).map((h) => h.eventId);
     if (unknown.length) errors.push(`handed out and never recorded, published or not: ${unknown.join(', ')}`);
+    const doubtful = new Set([...open, ...unrecorded].map((x) => x.eventId));
+    toHuman([...inReview].filter((id) => !before.review.has(id) && doubtful.has(id)), errors);
     return recorded;
   } finally { store.close(); }
 }

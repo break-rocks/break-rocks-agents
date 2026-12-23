@@ -36,6 +36,8 @@ const call = async (name, input) => {
 const { events } = await call('pending_events', { limit: 5 });
 for (const e of events) {
   const record = (status, postId, text) => call('record_publication', { eventId: e.id, postId, summaryVersion: 1, text, status });
+  // A crash comes before anything is sent; the others ask the id of their request first.
+  if (!['crash', 'silent'].includes(process.env.FAKE_AI)) await call('request_id', { eventId: e.id, summaryVersion: e.nextSummaryVersion, act: 'post', universe: e.universes[0], text: 'The text' });
   if (process.env.FAKE_AI === 'publish') await record('published', '${POST}', 'The text');
   if (process.env.FAKE_AI === 'refused') await record('failed', '', 'RATE_LIMITED: try later');
 }
@@ -56,7 +58,7 @@ beforeAll(async () => {
 afterAll(() => { feed?.close(); rmSync(root, { recursive: true, force: true }); });
 
 /** One run of a new launch: its exit status, what it printed, its journal. */
-async function runOnce(ai: string, version = '0.25.0') {
+async function runOnce(ai: string, version = '99.0.0') {
   const home = mkdtempSync(join(root, 'home-')), dir = join(home, 'launches', 'e2e');
   mkdirSync(dir, { recursive: true });
   const node = JSON.stringify(process.execPath);
@@ -87,6 +89,7 @@ describe('breakrocks-news run --once, end to end', () => {
   it.each([
     ['refused', /not published: ev_\S+: RATE_LIMITED/],
     ['silent', /handed out and never recorded, published or not: ev_/],
+    ['offline', /no known end, sent again by a later run under the same request id: ev_\S+ \(post\)/],
     ['crash', /runner exited with 7/],
   ])('ends with 1, its reason told, when the AI is %s', async (ai, told) => {
     const r = await runOnce(ai);
@@ -94,9 +97,9 @@ describe('breakrocks-news run --once, end to end', () => {
     expect(r.code).toBe(1);
   }, 30_000);
 
-  it('does not start with a breakrocks CLI older than the tools it names', async () => {
-    const r = await runOnce('publish', '0.24.0');
-    expect(r.out).toMatch(/^Error: the breakrocks CLI is 0\.24\.0, this kit needs 0\.25\.0 or later/m);
+  it('does not start with a breakrocks CLI it does not run with', async () => {
+    const r = await runOnce('publish', '0.59.0');
+    expect(r.out).toMatch(/^Error: the breakrocks CLI is 0\.59\.0, this kit needs a version later than 0\.68\.0/m);
     expect(r.code).toBe(1);
     expect(r.journal).toThrow(/ENOENT/);
   }, 30_000);

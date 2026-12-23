@@ -10,7 +10,7 @@ import { examplesDir, launchesRoot, loadLaunch, migrateKitLaunches, newsHome } f
 import { launchStatus, LockedError, runLoop, stopFile } from './loop.js';
 import { schedule, unschedule, type Scheduler } from './schedule.js';
 import { createServer } from './server.js';
-import { collect, openStore, pendingEvents, purgeLaunch } from './service.js';
+import { collect, openStore, pendingEvents, purgeLaunch, reopenEvent } from './service.js';
 import { answersFromExample, loadCatalogue, writeLaunch } from './setup.js';
 import type { Launch } from './types.js';
 import { answersFromFile, answersFromFlags, completeAnswers, existed, parseFlags, terminalIo } from './start.js';
@@ -25,6 +25,7 @@ const USAGE = `Usage:
   breakrocks-news unschedule <launch>
   breakrocks-news collect <launch> [--force]
   breakrocks-news pending <launch>
+  breakrocks-news reopen <launch> <event>  an event left to a human (needs_review): nothing of it is out, it comes back
   breakrocks-news purge <launch>           delete what is past retention now, then VACUUM
 
 Launches live in the news home: ~/.breakrocks/kits/news/launches/<name>/ (BREAKROCKS_NEWS_HOME or --home
@@ -84,6 +85,7 @@ async function main() {
     case undefined: await createServer().connect(new StdioServerTransport()); return;
     case 'collect': if (!name) break; console.log(JSON.stringify(await collect(loadLaunch(name), { force: !!flags.force }), null, 2)); return;
     case 'pending': if (!name) break; console.log(JSON.stringify(pendingEvents(loadLaunch(name), 50), null, 2)); return;
+    case 'reopen': if (!name || !positionals[1]) break; { const e = reopenEvent(loadLaunch(name), positionals[1]); console.log(`${e.id}: ${e.status}, it comes back at the next run (${e.title})`); } return;
     case 'purge': {
       if (!name) break;
       const l = loadLaunch(name), store = openStore(l);

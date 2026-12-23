@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fromBlob, toBlob } from './embed.js';
 import { sha1 } from './normalize.js';
+import type { Act, OpenRequest } from './request-id.js';
 import type { Article, EventStatus, NewsEvent, Publication, PublicationStatus, Verification } from './types.js';
 
 export interface SourceState {
@@ -39,12 +40,16 @@ CREATE TABLE IF NOT EXISTS event_aliases (alias TEXT PRIMARY KEY, event_id TEXT 
 CREATE INDEX IF NOT EXISTS event_aliases_event ON event_aliases(event_id);
 CREATE TABLE IF NOT EXISTS handouts (key TEXT PRIMARY KEY, event_id TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS handouts_at ON handouts(at);
+CREATE TABLE IF NOT EXISTS requests (
+  request_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, version INTEGER NOT NULL, act TEXT NOT NULL, universe TEXT, text TEXT, source TEXT,
+  first_at TEXT NOT NULL, at TEXT NOT NULL, tries INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS requests_event ON requests(event_id);
 CREATE TABLE IF NOT EXISTS http_cache (url TEXT PRIMARY KEY, body TEXT NOT NULL, fetched_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 /** Columns added after 0.2.0: added in place to an existing news.db. */
-const MIGRATIONS: [table: string, column: string, ddl: string][] = [
+const MIGRATIONS: [table: string, column: string, ddl: string, fill?: string][] = [
   ['articles', 'promo', 'INTEGER NOT NULL DEFAULT 0'],
   ['events', 'promo', 'INTEGER NOT NULL DEFAULT 0'],
   ['events', 'merged_from', 'TEXT'],
@@ -52,6 +57,8 @@ const MIGRATIONS: [table: string, column: string, ddl: string][] = [
   ['source_state', 'consecutive_429', 'INTEGER'],
   ['source_state', 'disabled_until', 'TEXT'],
   ['publications', 'confirmed', 'INTEGER'],
+  ['handouts', 'recorded', 'INTEGER NOT NULL DEFAULT 0', `UPDATE handouts SET recorded = 1 WHERE key IN (SELECT event_id || ':v' || summary_version FROM publications)`],
+  ['handouts', 'dry', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 type Row = Record<string, string | number | null>;
@@ -67,9 +74,11 @@ export class Store {
     this.db = new DatabaseSync(join(dataDir, 'news.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
-    for (const [table, column, ddl] of MIGRATIONS) {
+    for (const [table, column, ddl, fill] of MIGRATIONS) {
       const cols = (this.db.prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((r) => r.name);
-      if (!cols.includes(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+      if (cols.includes(column)) continue;
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+      if (fill) this.db.exec(fill);
     }
   }
 
@@ -130,6 +139,9 @@ export class Store {
     this.db.prepare('UPDATE publications SET event_id = ? WHERE event_id = ?').run(into, from);
     this.db.prepare('UPDATE event_aliases SET event_id = ? WHERE event_id = ?').run(into, from);
     this.db.prepare('UPDATE handouts SET event_id = ? WHERE event_id = ?').run(into, from);
+    this.db.prepare('UPDATE requests SET event_id = ? WHERE event_id = ?').run(into, from);
+    // An event left to a human (its post may be out) stays so under its new id, unless that one has its own post.
+    this.db.prepare(`UPDATE events SET status = 'needs_review' WHERE id = ? AND published IS NULL AND EXISTS (SELECT 1 FROM events WHERE id = ? AND status = 'needs_review')`).run(into, from);
     this.db.prepare('INSERT OR REPLACE INTO event_aliases VALUES (?,?,?)').run(from, into, at);
     const target = this.db.prepare('SELECT merged_from FROM events WHERE id = ?').get(into) as Row | undefined;
     const loser = this.db.prepare('SELECT merged_from FROM events WHERE id = ?').get(from) as Row | undefined;
@@ -143,13 +155,32 @@ export class Store {
 
   // ---- handouts (server-side caps of pending_events) ----
 
-  /** Records that [key] (event + summary version) was handed to the AI; the first hand-out time is kept. */
-  handout(key: string, eventId: string, at: string) { this.db.prepare('INSERT OR IGNORE INTO handouts VALUES (?,?,?)').run(key, eventId, at); }
+  /** Records that [key] (event + summary version) was handed to the AI; handed out again, its time is the new one: it is held and counted again. */
+  handout(key: string, eventId: string, at: string, dry = false) {
+    this.db.prepare(`INSERT INTO handouts (key, event_id, at, recorded, dry) VALUES (?,?,?,0,?)
+      ON CONFLICT(key) DO UPDATE SET event_id = excluded.event_id, at = excluded.at, recorded = 0, dry = excluded.dry`).run(key, eventId, at, Number(dry));
+  }
 
   /** The hand-out time of [key], if handed out. */
   handoutAt(key: string): string | undefined { return s((this.db.prepare('SELECT at FROM handouts WHERE key = ?').get(key) as Row | undefined)?.at); }
 
-  releaseHandouts(eventId: string) { this.db.prepare('DELETE FROM handouts WHERE event_id = ? AND key NOT IN (SELECT event_id || \':v\' || summary_version FROM publications)').run(eventId); }
+  releaseHandouts(eventId: string) { this.db.prepare('DELETE FROM handouts WHERE event_id = ? AND recorded = 0').run(eventId); }
+
+  // ---- requests whose end is not known ----
+
+  openRequests(eventId?: string): OpenRequest[] {
+    const rows = eventId === undefined ? this.db.prepare('SELECT * FROM requests ORDER BY first_at').all() : this.db.prepare('SELECT * FROM requests WHERE event_id = ? ORDER BY first_at').all(eventId);
+    return (rows as Row[]).map(toRequest);
+  }
+
+  saveRequest(r: OpenRequest) {
+    this.db.prepare(`INSERT INTO requests (request_id, event_id, version, act, universe, text, source, first_at, at, tries) VALUES (?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(request_id) DO UPDATE SET at = excluded.at, tries = excluded.tries`).run(
+      r.requestId, r.eventId, r.version, r.act, r.universe ?? null, r.text ?? null, r.source ? JSON.stringify(r.source) : null, r.firstAt, r.at, r.tries);
+  }
+
+  /** The end of a request is known: it is never sent again. */
+  settleRequest(requestId: string) { this.db.prepare('DELETE FROM requests WHERE request_id = ?').run(requestId); }
 
   /**
    * What the caps count since [since]: distinct posts, each one either recorded (a counted publication) or
@@ -200,6 +231,7 @@ export class Store {
       out.articles += n(this.db.prepare('DELETE FROM articles WHERE collected_at < ? AND event_id IN (SELECT id FROM events WHERE published IS NULL)').run(articlesBefore));
       this.db.prepare('DELETE FROM vectors WHERE article_id NOT IN (SELECT id FROM articles)').run();
       this.db.prepare('DELETE FROM handouts WHERE at < ?').run(articlesBefore);
+      this.db.prepare('DELETE FROM requests WHERE event_id NOT IN (SELECT id FROM events)').run();
       this.db.prepare('DELETE FROM http_cache WHERE fetched_at < ?').run(articlesBefore);
       this.setMeta('last_purge', now);
     });
@@ -244,6 +276,7 @@ export class Store {
   addPublication(p: Publication) {
     this.db.prepare('INSERT INTO publications (event_id, post_id, summary_version, text, status, verification, sources, recorded_at, confirmed) VALUES (?,?,?,?,?,?,?,?,?)').run(
       p.eventId, p.postId, p.summaryVersion, p.text, p.status, p.verification, JSON.stringify(p.sources), p.recordedAt, p.confirmed === undefined ? null : Number(p.confirmed));
+    this.db.prepare('UPDATE handouts SET recorded = 1 WHERE event_id = ?').run(p.eventId);
   }
 
   publicationsOf(eventId: string): Publication[] {
@@ -254,9 +287,9 @@ export class Store {
   lastPublication(): number { return Number((this.db.prepare('SELECT MAX(seq) n FROM publications').get() as Row).n ?? 0); }
   publicationsAfter(seq: number): Publication[] { return (this.db.prepare('SELECT * FROM publications WHERE seq > ? ORDER BY seq').all(seq) as Row[]).map(toPublication); }
 
-  /** The events handed out whose summary version was never recorded, whatever its status: nothing says what became of them. */
-  unrecordedHandouts(): string[] {
-    return (this.db.prepare(`SELECT key FROM handouts WHERE key NOT IN (SELECT event_id || ':v' || summary_version FROM publications)`).all() as Row[]).map((r) => String(r.key));
+  /** The events handed out of which nothing was recorded since, whatever its status: nothing says what became of them. */
+  unrecordedHandouts(): { key: string; eventId: string; at: string; dry: boolean }[] {
+    return (this.db.prepare('SELECT key, event_id, at, dry FROM handouts WHERE recorded = 0').all() as Row[]).map((r) => ({ key: String(r.key), eventId: String(r.event_id), at: String(r.at), dry: r.dry === 1 }));
   }
 
   /** Publications of [statuses] recorded since [since] (ISO): what the hourly and daily caps count. */
@@ -297,6 +330,13 @@ export class Store {
     const body = { event, aliases: this.aliasesOf(event.id), articles: this.articlesOf(id).map(({ tokens: _t, entities: _e, ...a }) => a), publications: this.publicationsOf(id) };
     writeFileSync(join(this.eventsDir, `${id}.json`), `${JSON.stringify(body, null, 2)}\n`);
   }
+}
+
+function toRequest(r: Row): OpenRequest {
+  return {
+    requestId: String(r.request_id), eventId: String(r.event_id), version: Number(r.version), act: r.act as Act, firstAt: String(r.first_at), at: String(r.at), tries: Number(r.tries),
+    ...(r.universe === null ? {} : { universe: String(r.universe) }), ...(r.text === null ? {} : { text: String(r.text) }), ...(r.source === null ? {} : { source: JSON.parse(String(r.source)) as string[] }),
+  };
 }
 
 function toPublication(r: Row): Publication {

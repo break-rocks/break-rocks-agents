@@ -12,12 +12,17 @@ export const TEMPLATES: Record<'claude' | 'codex', string> = {
   codex: 'codex exec --skip-git-repo-check -C {launchDir} -s read-only -c approval_policy="never" {codexMcp} {prompt}',
 };
 
-/** Read-only break.rocks tools a dry run may use. */
-const READ_TOOLS = ['breakrocks_universes_show', 'breakrocks_universes_private_conditions', 'breakrocks_posts_show', 'breakrocks_whoami'];
+/** The break.rocks tools that only read. */
+export const READ_TOOLS = ['breakrocks_universes_show', 'breakrocks_universes_private_conditions', 'breakrocks_posts_show', 'breakrocks_whoami', 'breakrocks_me_capabilities'];
+/** The break.rocks tools that publish: those of agent.yaml, no other. */
+export const PUBLISH_TOOLS = ['breakrocks_posts_create', 'breakrocks_posts_edit', 'breakrocks_posts_reply', 'breakrocks_posts_repost'];
+/**
+ * The break.rocks tools of a run, one by one, never the whole server: the breakrocks CLI also has the messages, the deletions
+ * and the account, and what the AI reads was written by strangers.
+ */
+export const breakrocksTools = (mode: AgentSettings['mode']) => (mode === 'live' ? [...PUBLISH_TOOLS, ...READ_TOOLS] : READ_TOOLS);
 
-export function allowedTools(mode: AgentSettings['mode']): string {
-  return mode === 'live' ? 'mcp__breakrocks-news,mcp__breakrocks' : ['mcp__breakrocks-news', ...READ_TOOLS.map((t) => `mcp__breakrocks__${t}`)].join(',');
-}
+export const allowedTools = (mode: AgentSettings['mode']): string => ['mcp__breakrocks-news', ...breakrocksTools(mode).map((t) => `mcp__breakrocks__${t}`)].join(',');
 
 export interface TemplateVars { prompt: string; promptFile: string; mcpConfig: string; launch: string; launchDir: string; kitDir: string; allowedTools: string }
 
@@ -40,13 +45,14 @@ export function renderTemplate(template: string, vars: TemplateVars, lists: Reco
   return out;
 }
 
-/** Codex takes its MCP servers as -c overrides (TOML values). A dry run gets no break.rocks server at all. */
+/** Codex takes its MCP servers as -c overrides (TOML values), with the only break.rocks tools it may see. A dry run gets no break.rocks server at all. */
 export function codexMcpArgs(mcp: { mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> }, mode: AgentSettings['mode']): string[] {
   const out: string[] = [];
   for (const [name, s] of Object.entries(mcp.mcpServers)) {
     if (name === 'breakrocks' && mode !== 'live') continue;
     const key = `mcp_servers.${JSON.stringify(name)}`;
     out.push('-c', `${key}.command=${JSON.stringify(s.command)}`, '-c', `${key}.args=${JSON.stringify(s.args)}`);
+    if (name === 'breakrocks') out.push('-c', `${key}.enabled_tools=${JSON.stringify(breakrocksTools(mode))}`);
     const literal = Object.entries(s.env ?? {}).filter(([, v]) => !v.startsWith('${'));
     if (literal.length) out.push('-c', `${key}.env={${literal.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(',')}}`);
     const forwarded = Object.entries(s.env ?? {}).filter(([, v]) => v.startsWith('${')).map(([k]) => k);
