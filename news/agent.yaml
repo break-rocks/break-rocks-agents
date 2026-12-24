@@ -11,8 +11,11 @@ mcp:
       command: node dist/index.js
     - name: breakrocks         # the break.rocks CLI: the only way to publish
       command: breakrocks mcp
-  publishes_with: [breakrocks_post, breakrocks_posts_edit, breakrocks_reply]
-scopes: [read universes, post, reply, edit own posts]
+  publishes_with: [breakrocks_posts_create, breakrocks_posts_edit, breakrocks_posts_reply, breakrocks_posts_repost]
+  reads_with: [breakrocks_universes_show, breakrocks_universes_private_conditions, breakrocks_posts_show, breakrocks_whoami, breakrocks_me_capabilities]
+  other_tools: none            # the runner gives the AI these tools one by one, never the whole breakrocks server
+scopes: [read universes, post, reply, repost, edit own posts]
+agent_restrictions: breakrocks agents create <name> --interactions post,reply,repost --universes <those of the launch>
 settings:
   launches: launches/<name>/config.yaml and sources.yaml
   home: BREAKROCKS_NEWS_HOME   # optional folder holding your own launches/

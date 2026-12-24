@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { kitDir, loadLaunch, migrateKitLaunches, newsHome } from '../src/config.js';
-import { doctorGate } from '../src/cli.js';
+import { doctorGate, laterThan } from '../src/cli.js';
 import { acquireLock, allowance, LockedError, runCycle, runnerEnv } from '../src/loop.js';
 import { allowedTools, buildPrompt, codexMcpArgs, renderTemplate, TEMPLATES } from '../src/runner.js';
 import { cronLine, editCrontab, launchdPlist, systemdUnits } from '../src/schedule.js';
 import { ingest, openStore, pendingEvents, saveDraft } from '../src/service.js';
 import { answersFromExample, answersSchema, cronOf, loadCatalogue, mcpConfig, selectSources, splitCommand, writeLaunch } from '../src/setup.js';
-import { answersFromFlags, checkUniverse, chooseAgent, completeAnswers, parseFlags, type Io } from '../src/start.js';
+import { answersFromFlags, checkUniverse, chooseAgent, completeAnswers, describeCheck, parseFlags, type Io } from '../src/start.js';
 import { art, source } from './helpers.js';
 
 const answers = (over = {}) => answersSchema.parse({ name: 'mini', scope: { kind: 'languages', values: ['fr'] }, themes: ['tech'], universes: { tech: ['%tech', '%tech-fr'] }, ...over });
@@ -83,7 +83,7 @@ describe('flags and wizard', () => {
 
   it('asks for what is missing, re-asks a universe that forbids agents, confirms live', async () => {
     const { io, asked, printed } = fakeIo(['mini', 'languages', 'fr', 'tech', '%closed', '%tech', '30m', '3', '20', 't', 'claude', 'y', 'live', 'live']);
-    const a = await completeAnswers({ breakrocks: 'breakrocks', identity: { agent: 'herald', env: 'dev' } }, { home: home(), io, yes: false, skipUniverseCheck: false, existed: false, show: show({ '%closed': { exists: true, agentsForbidden: true }, '%tech': { exists: true } }) });
+    const a = await completeAnswers({ breakrocks: 'breakrocks', identity: { agent: 'herald', env: 'dev' } }, { home: home(), io, yes: false, skipUniverseCheck: false, existed: false, show: show({ '%closed': { exists: true, agentPostsForbidden: true }, '%tech': { exists: true } }) });
     expect(a).toMatchObject({ name: 'mini', scope: { kind: 'languages', values: ['fr'] }, themes: ['tech'], universes: { tech: ['%tech'] }, every: '30m', perHour: 3, perDay: 20, verification: 'to_confirm', mode: 'live', decider: true, identity: { agent: 'herald', env: 'dev' } });
     expect(printed.join('\n')).toMatch(/%closed: exists, FORBIDS AGENTS/);
     expect(printed.join('\n')).toMatch(/%tech: exists, agent rule unknown/);
@@ -98,10 +98,11 @@ describe('flags and wizard', () => {
     expect(b.mode).toBe('live');
   });
 
-  it('checks a universe through the CLI output, tolerating a missing agentsForbidden', async () => {
+  it('checks a universe through the CLI output, tolerating a missing agentPostsForbidden', async () => {
     expect(await checkUniverse('br', '%tech#ia', {}, async (_c, u) => ({ universe: { name: u, exists: true, myRole: null } }))).toEqual({ address: '%tech#ia', universe: '%tech', exists: true, myRole: null });
     expect((await checkUniverse('br', '%x', {}, async () => { throw new Error('not found'); })).error).toBe('not found');
     expect((await checkUniverse('br', '%x', {}, async () => ({ universe: { exists: true, agentPostsForbidden: true } }))).agentsForbidden).toBe(true);
+    expect(describeCheck(await checkUniverse('br', '%x', {}, async () => ({ universe: { exists: true, agentPostsForbidden: false } })))).toBe('%x: exists, agents allowed');
     expect((await checkUniverse('br', '%x', {}, async () => ({ error: { code: 'GRAPHQL_ERROR', message: 'Field undefined' } }))).error).toMatch(/GRAPHQL_ERROR/);
   });
 });
@@ -111,8 +112,7 @@ describe('runner templating', () => {
 
   it('renders claude without a shell: the prompt stays one argument', () => {
     const argv = renderTemplate(TEMPLATES.claude, vars);
-    expect(argv).toEqual(['claude', '-p', 'Run "it"; rm -rf /', '--mcp-config', '/l/.mcp.json', '--strict-mcp-config', '--allowedTools', 'mcp__breakrocks-news,mcp__breakrocks__breakrocks_universes_show,mcp__breakrocks__breakrocks_universes_conditions_show,mcp__breakrocks__breakrocks_posts_show,mcp__breakrocks__breakrocks_whoami']);
-    expect(allowedTools('live')).toBe('mcp__breakrocks-news,mcp__breakrocks');
+    expect(argv).toEqual(['claude', '-p', 'Run "it"; rm -rf /', '--mcp-config', '/l/.mcp.json', '--strict-mcp-config', '--allowedTools', 'mcp__breakrocks-news,mcp__breakrocks__breakrocks_universes_show,mcp__breakrocks__breakrocks_universes_private_conditions,mcp__breakrocks__breakrocks_posts_show,mcp__breakrocks__breakrocks_whoami,mcp__breakrocks__breakrocks_me_capabilities']);
   });
 
   it('custom templates: quotes, embedded placeholders, list placeholders, unknown ones', () => {
@@ -128,6 +128,7 @@ describe('runner templating', () => {
     expect(dry.join(' ')).not.toContain('"breakrocks".command');
     const live = codexMcpArgs(mcp, 'live');
     expect(live).toContain('mcp_servers."breakrocks".env_vars=["BREAKROCKS_OPERATOR_ID","BREAKROCKS_AGENT_ID","BREAKROCKS_AGENT_KEY"]');
+    expect(live.filter((x) => x.includes('enabled_tools'))).toEqual([`mcp_servers."breakrocks".enabled_tools=${JSON.stringify(allowedTools('live').split(',').slice(1).map((t) => t.replace('mcp__breakrocks__', '')))}`]);
     expect(renderTemplate(TEMPLATES.codex, vars, { codexMcp: dry })[0]).toBe('codex');
   });
 
@@ -207,12 +208,12 @@ describe('scheduling', () => {
 });
 
 describe('local agents, the news home, doctor', () => {
-  const fakeCli = (agents: { name: string; env: 'dev' | 'staging' | 'prod' }[], doctorOk = true) => {
-    const made: string[] = [];
+  const fakeCli = (agents: { name: string; env: 'dev' | 'staging' | 'prod' }[], doctorOk = true, version: string | undefined = '99.0.0') => {
+    const made: unknown[] = [];
     const cli = {
       localAgents: async () => agents.map((a) => ({ ...a, operatorId: 'op', agentId: `id-${a.name}`, keyStorage: 'keychain' })),
-      createAgent: async (n: string) => { made.push(n); agents.push({ name: n, env: 'dev' }); },
-      doctor: async () => ({ ok: doctorOk, checks: doctorOk ? [{ name: 'schema', status: 'ok' as const, detail: '' }] : [{ name: 'schema', status: 'fail' as const, detail: 'The API of dev lacks Universe.agentPostsForbidden' }] }),
+      createAgent: async (n: string, limits: unknown) => { made.push([n, limits]); agents.push({ name: n, env: 'dev' }); },
+      doctor: async () => ({ ok: doctorOk, version, checks: doctorOk ? [{ name: 'schema', status: 'ok' as const, detail: '' }] : [{ name: 'schema', status: 'fail' as const, detail: 'The API of dev lacks Universe.agentPostsForbidden' }] }),
     };
     return { cli, made };
   };
@@ -233,16 +234,32 @@ describe('local agents, the news home, doctor', () => {
 
   it('asks which local agent, or makes a new one', async () => {
     const { cli, made } = fakeCli([{ name: 'herald', env: 'dev' }]);
-    const replies = ['2', 'scribe'];
+    const replies = ['2', 'scribe', '1'];
     const io: Io = { ask: async () => replies.shift() ?? '', print: () => undefined, close: () => undefined };
-    const a = await chooseAgent({}, { ...base, yes: false, io, cli });
-    expect(made).toEqual(['scribe']);
+    const a = await chooseAgent({}, { ...base, yes: false, io, cli }, ['%tech#ia', '%tech', '%france/news']);
+    // Held to what the kit does, in the universes of the launch.
+    expect(made).toEqual([['scribe', { interactions: ['post', 'reply', 'repost'], universes: ['%tech', '%france'] }]]);
+    await expect(chooseAgent({}, { ...base, yes: false, io: { ...io, ask: async () => (replies.length ? replies.shift()! : 'scribe2') }, cli: fakeCli([]).cli }, Array.from({ length: 21 }, (_, i) => `%u${i}`))).rejects.toThrow(/20 universes at most/);
     expect(a).toEqual({ agent: 'scribe', env: 'dev' });
   });
 
   it('stops before the loop when doctor fails, with its reasons', async () => {
     await expect(doctorGate(fakeCli([], false).cli, 'herald', 'dev')).rejects.toThrow(/doctor failed for the agent "herald".*\n.*agentPostsForbidden/);
     await expect(doctorGate(fakeCli([]).cli, 'herald', 'dev')).resolves.toMatchObject({ ok: true });
+  });
+
+  it('an agent that exists keeps its restrictions, and the command that sets those of the launch is told', async () => {
+    const printed: string[] = [];
+    const io: Io = { ask: async () => '', print: (x) => printed.push(x), close: () => undefined };
+    await chooseAgent({ agent: 'herald' }, { ...base, io, cli: fakeCli([{ name: 'herald', env: 'dev' }]).cli }, ['%tech']);
+    expect(printed.join()).toContain('breakrocks agents restrict herald --interactions post,reply,repost --universes %tech');
+  });
+
+  it('stops before the loop on a CLI this kit does not run with, the last one published included, whatever its other checks say', async () => {
+    for (const ok of [true, false]) for (const v of ['0.24.3', '0.59.0', '0.68.0']) await expect(doctorGate(fakeCli([], ok, v).cli, 'herald', 'dev')).rejects.toThrow(new RegExp(`the breakrocks CLI is ${v.replaceAll('.', '\\.')}, this kit needs a version later than 0\\.68\\.0.*once it is published`));
+    await expect(doctorGate(fakeCli([], true, 'dev').cli, 'herald', 'dev')).rejects.toThrow(/does not tell its version \(dev\)/);
+    await expect(doctorGate(fakeCli([], true, '0.68.1').cli, 'herald', 'dev')).resolves.toMatchObject({ ok: true });
+    expect(['0.9.9', '0.67.9', '0.68.0', '0.68.0-beta.1', '0.68.1', '1.0.0', 'x'].map((v) => laterThan(v, '0.68.0'))).toEqual([false, false, false, false, true, true, undefined]);
   });
 
   it('runs a local agent without any key in the environment', () => {

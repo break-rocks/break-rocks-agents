@@ -135,7 +135,7 @@ export function promoVerdict(title: string, rawUrl: string, sourceCategory = '',
   if (price && discount) reasons.push('price with a discount');
   else if (discount && /%/.test(title) && (weak || strong)) reasons.push('discount');
   let url: URL | undefined;
-  try { url = new URL(rawUrl); } catch { /* not a URL */ }
+  try { url = new URL(rawUrl); } catch { /* best-effort: a link that is no URL gives no clue, and the words of the title decide */ }
   if (url) {
     const params = [...url.searchParams.keys()].filter((k) => AFFILIATE_PARAMS.test(k) && !(k.toLowerCase() === 'utm_medium' && !/affil|partner/i.test(url!.searchParams.get(k) ?? '')));
     if (params.length) reasons.push(`affiliate link: ${params.join(', ')}`);

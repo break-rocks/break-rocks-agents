@@ -7,6 +7,7 @@ import { frequencyMs } from './config.js';
 import { hybrid, ollamaDecider, type Decider } from './decider.js';
 import { similarityFor, type Embedder } from './embed.js';
 import { normalizeItem } from './normalize.js';
+import { RETRY_HOURS, TRY_RUNS_MS, uuidv7, type Act, type OpenRequest } from './request-id.js';
 import { isSensitive, readiness, verificationOf } from './status.js';
 import { Store } from './store.js';
 import type { Article, Launch, NewsEvent, PublicationStatus, Source } from './types.js';
@@ -160,6 +161,9 @@ export function retryAfterMs(value: string | undefined, now: number): number | u
 /** The backoff after the [n]th consecutive 429: Retry-After if given, else 5 min doubling, at most 6 h. */
 export const backoffMs = (n: number, retryAfter?: number) => Math.max(retryAfter ?? 0, Math.min(6 * H, 5 * 60_000 * 2 ** Math.max(0, n - 1)));
 
+/** A file or a folder that is not there (no log yet, never ran), as opposed to one that cannot be read. */
+export const absent = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
+
 /** Purges a launch past its retention (store, event files, old logs and runs.jsonl lines). */
 export function purgeLaunch(launch: Launch, store: Store, now = new Date()) {
   const r = launch.config.retention ?? { articlesDays: 30, eventsDays: 180, logsDays: 30 };
@@ -170,13 +174,14 @@ export function purgeLaunch(launch: Launch, store: Store, now = new Date()) {
   const logCut = now.getTime() - r.logsDays * DAY;
   try {
     for (const f of readdirSync(logsDir)) if (statSync(join(logsDir, f)).mtimeMs < logCut) { rmSync(join(logsDir, f), { force: true }); logs++; }
-  } catch { /* no logs */ }
+  } catch (e) { if (!absent(e)) throw e; }
   const runs = join(launch.dir, 'data', 'runs.jsonl');
   try {
     const lines = readFileSync(runs, 'utf8').split('\n').filter(Boolean);
+    // A line that is not JSON (the disk full, a run killed while it wrote) tells nothing: it goes with the purge.
     const kept = lines.filter((l) => { try { return (JSON.parse(l) as { at: string }).at >= iso(r.logsDays); } catch { return false; } });
     if (kept.length !== lines.length) writeFileSync(runs, kept.length ? `${kept.join('\n')}\n` : '');
-  } catch { /* never ran */ }
+  } catch (e) { if (!absent(e)) throw e; }
   return { ...res, logs };
 }
 
@@ -231,8 +236,8 @@ export async function collect(launch: Launch, opts: CollectOptions = {}) {
         }
         if (res.notModified) { store.saveSourceState({ ...st, ...reset, lastFetchAt: collectedAt, lastStatus: '304' }); return { id: source.id, status: 'not_modified', http: 304 }; }
         if (!res.body) { store.saveSourceState({ ...st, lastFetchAt: collectedAt, lastStatus: String(res.status) }); return { id: source.id, status: 'error', http: res.status, error: `HTTP ${res.status}` }; }
-        if (source.type === 'gdelt') store.cache(url, res.body, collectedAt);
         const report = take(source, res.body, res.status);
+        if (source.type === 'gdelt') store.cache(url, res.body, collectedAt); // once read: a refusal is not kept as an answer
         store.saveSourceState({ sourceId: source.id, etag: res.etag, lastModified: res.lastModified, lastFetchAt: collectedAt, lastStatus: String(res.status), lastCount: report.items });
         return report;
       } catch (e) {
@@ -302,8 +307,13 @@ export async function collect(launch: Launch, opts: CollectOptions = {}) {
   } finally { store.close(); }
 }
 
+const isDry = (launch: Launch) => launch.config.agent?.mode === 'dry_run';
+/** What the AI does no more with: a human decides, or decided. */
+const closed = (e: NewsEvent) => e.status === 'needs_review' || e.status === 'skipped';
+
 /**
- * Events ready to publish (kind new) or to update (kind update), updates first then the most covered.
+ * Events ready to publish (kind new) or to update (kind update), and first those with a request whose end is not known
+ * (kind retry: the same request is to be sent again, never a new one; nothing in a dry run); updates, then the most covered.
  * Promotions are left out unless filters.keepPromo. A merged event says so in its reasons ("merged") and
  * lists the ids merged into it (mergedFrom).
  */
@@ -311,20 +321,26 @@ export function pendingEvents(launch: Launch, limit = 20, existing?: Store) {
   const store = existing ?? openStore(launch);
   try {
     const keepPromo = !!launch.config.filters?.keepPromo;
+    const open = new Map<string, OpenRequest[]>();
+    for (const r of store.openRequests()) open.set(r.eventId, [...(open.get(r.eventId) ?? []), r]);
     const out = [];
     for (const e of store.allEvents()) {
-      if (e.promo && !keepPromo) continue;
-      const r = readiness(e, launch.config);
-      if (r.kind !== 'new' && r.kind !== 'update') continue;
+      const requests = closed(e) ? undefined : open.get(e.id);
+      if (requests && isDry(launch)) continue;
+      if (e.promo && !keepPromo && !requests) continue;
+      const r = requests ? { kind: 'retry' as const, reasons: requests.map((q) => `no known end: ${q.act}${q.act === 'repost' ? ` into ${q.universe}` : ''}, first sent ${q.firstAt}`) } : readiness(e, launch.config);
+      if (r.kind !== 'new' && r.kind !== 'update' && r.kind !== 'retry') continue;
       out.push({
         id: e.id, kind: r.kind, reasons: r.reasons, title: e.title, category: e.category, language: e.language, sensitive: e.sensitive, verification: e.verification,
         eventDate: e.eventDate, outlets: e.outlets, articleCount: e.articleCount, published: e.published, universes: universesFor(launch, e),
-        nextSummaryVersion: (e.published?.summaryVersion ?? 0) + 1,
+        nextSummaryVersion: requests?.[0]!.version ?? (e.published?.summaryVersion ?? 0) + 1,
+        ...(requests ? { requests: requests.map(({ act, universe, text, source, version }) => ({ act, universe, text, source, summaryVersion: version })) } : {}),
         ...(e.promo ? { promo: true } : {}), ...(e.mergedFrom?.length ? { mergedFrom: e.mergedFrom } : {}),
       });
     }
-    // Updates first (a published post is out of date), then the most covered stories.
-    out.sort((a, b) => (a.kind === b.kind ? b.outlets.length - a.outlets.length || b.eventDate.localeCompare(a.eventDate) : a.kind === 'update' ? -1 : 1));
+    // What may be out first, then the updates (a published post is out of date), then the most covered stories.
+    const order = { retry: 0, update: 1, new: 2 };
+    out.sort((a, b) => order[a.kind] - order[b.kind] || b.outlets.length - a.outlets.length || b.eventDate.localeCompare(a.eventDate));
     return out.slice(0, limit);
   } finally { if (!existing) store.close(); }
 }
@@ -332,7 +348,7 @@ export function pendingEvents(launch: Launch, limit = 20, existing?: Store) {
 /** What the caps count: posts that went out (new posts, "Update" replies) and, in dry run, drafts. */
 export const COUNTED: PublicationStatus[] = ['published', 'update_reply', 'drafted'];
 
-/** An event handed out and not recorded is not handed out again for this long (no double post). */
+/** An event handed out and not recorded is not handed out again for this long: the AI it was given to may still be at work. */
 export const LEASE_MINUTES = 120;
 
 /** Posts counted in the last hour and day: recorded ones and the ones handed out by pending_events. */
@@ -344,30 +360,64 @@ export function capUsage(store: Store, now = new Date()) {
 }
 
 /**
+ * Leaves to a human (needs_review) the events whose post may be out and that no request sent again can settle: handed out,
+ * never recorded and never given a request id (nothing says what the AI did), or without a known end for RETRY_HOURS. Never
+ * handed out as new. A dry run publishes nothing: its events come back. Answers their ids.
+ */
+export function leaveToHuman(launch: Launch, store: Store, now = new Date()): string[] {
+  if (isDry(launch)) return [];
+  const requests = store.openRequests();
+  const asked = new Set(requests.map((r) => r.eventId));
+  const old = new Date(now.getTime() - RETRY_HOURS * H).toISOString(), leaseCut = new Date(now.getTime() - LEASE_MINUTES * 60_000).toISOString();
+  const doubtful = new Set([
+    ...requests.filter((r) => r.firstAt <= old).map((r) => r.eventId),
+    ...store.unrecordedHandouts().filter((h) => !h.dry && h.at <= leaseCut && !asked.has(h.eventId)).map((h) => h.eventId),
+  ]);
+  const left = [...doubtful].filter((id) => { const e = store.getEvent(id); return !!e && !closed(e); });
+  for (const id of left) { store.setStatus(id, 'needs_review'); store.writeEventFile(id); }
+  return left;
+}
+
+/** The pending events, those another run may still be working on apart. */
+function split(launch: Launch, store: Store, now: Date) {
+  const leaseCut = new Date(now.getTime() - LEASE_MINUTES * 60_000).toISOString();
+  // By event too: a hand-out keeps its key when its event is merged into another.
+  const busy = new Set(store.unrecordedHandouts().filter((h) => h.at > leaseCut).map((h) => h.eventId));
+  const all = pendingEvents(launch, 100_000, store);
+  const held = all.filter((e) => busy.has(e.id) || (store.handoutAt(handoutKey(e)) ?? '') > leaseCut);
+  return { held, free: all.filter((e) => !held.includes(e)) };
+}
+const handoutKey = (e: { id: string; nextSummaryVersion: number }) => `${e.id}:v${e.nextSummaryVersion}`;
+
+/** Whether an AI run would be handed anything now. */
+export function hasWork(launch: Launch, now = new Date()): boolean {
+  const store = openStore(launch);
+  try { return split(launch, store, now).free.length > 0; } finally { store.close(); }
+}
+
+/**
  * pending_events as the AI gets it: with an agent block, never more events than the hourly and daily caps
  * leave, every event handed out counts against the caps at once (recording it later does not count it
- * twice), and an event handed out and not recorded is held back for LEASE_MINUTES. So an AI that publishes
- * without recording cannot go past the caps.
+ * twice), and an event handed out and not recorded is held back for LEASE_MINUTES, then comes back as a request
+ * to send again (kind retry) or is left to a human, never as new. So an AI that publishes without recording
+ * cannot go past the caps.
  */
 export function pendingForAi(launch: Launch, limit = 20, now = new Date()) {
   const store = openStore(launch);
   try {
     const limits = launch.config.agent?.limits;
     const at = now.toISOString();
-    const leaseCut = now.getTime() - LEASE_MINUTES * 60_000;
-    const key = (e: { id: string; nextSummaryVersion: number }) => `${e.id}:v${e.nextSummaryVersion}`;
-    const all = pendingEvents(launch, 100_000, store);
-    const held = all.filter((e) => { const h = store.handoutAt(key(e)); return !!h && Date.parse(h) > leaseCut; });
-    const free = all.filter((e) => !held.includes(e));
+    const needsReview = leaveToHuman(launch, store, now);
+    const { held, free } = split(launch, store, now);
     const used = capUsage(store, now);
     const remaining = limits ? Math.max(0, Math.min(limits.perHour - used.hour, limits.perDay - used.day)) : Infinity;
     const events = free.slice(0, Math.min(limit, remaining));
-    store.tx(() => { for (const e of events) store.handout(key(e), e.id, at); });
+    store.tx(() => { for (const e of events) store.handout(handoutKey(e), e.id, at, isDry(launch)); });
     const after = capUsage(store, now);
     return {
       events,
       caps: limits ? { perHour: limits.perHour, perDay: limits.perDay, usedHour: after.hour, usedDay: after.day, remaining: Math.max(0, Math.min(limits.perHour - after.hour, limits.perDay - after.day)) } : null,
-      withheld: { byCaps: Math.max(0, free.length - events.length), handedOutNotRecorded: held.map((e) => e.id) },
+      withheld: { byCaps: Math.max(0, free.length - events.length), handedOutNotRecorded: held.map((e) => e.id), needsReview },
     };
   } finally { store.close(); }
 }
@@ -392,7 +442,66 @@ export function eventDetail(launch: Launch, id: string) {
   } finally { store.close(); }
 }
 
-export function recordPublication(launch: Launch, input: { eventId: string; postId: string; summaryVersion: number; text: string; status: PublicationStatus }) {
+/**
+ * The id of a request, to ask before each try: a new one for a new act; for an act already sent whose end is not known, the
+ * same one with what was sent then, so that break.rocks never does it twice. A new id for such an act only once break.rocks
+ * said that it does not know the former one ([clockSkew]) and no earlier try can still be running.
+ */
+export async function requestFor(launch: Launch, input: { eventId: string; summaryVersion: number; act: Act; universe?: string; text?: string; source?: string[]; clockSkew?: boolean }, deps: { now?: () => Date; sleep?: (ms: number) => Promise<void> } = {}) {
+  if (isDry(launch)) throw new Error('Dry run: nothing is published, call save_draft');
+  const now = deps.now ?? (() => new Date());
+  const { act, summaryVersion: version } = input;
+  if (act === 'repost' && !input.universe) throw new Error('A repost needs its universe');
+  const store = openStore(launch);
+  try {
+    const event = store.getEvent(input.eventId);
+    if (!event) throw new Error(`Unknown event ${input.eventId} in ${launch.name}`);
+    if (closed(event)) throw new Error(`${event.id} is ${event.status}: publish nothing for it`);
+    // One post, one change, one reply for a version of an event, wherever it goes; one repost for each universe.
+    const open = store.openRequests(event.id).find((r) => r.version === version && r.act === act && (act !== 'repost' || r.universe === input.universe));
+    const answer = ({ requestId, universe, text, source }: OpenRequest, again: boolean) => ({ requestId, act, ...(universe ? { universe } : {}), ...(text ? { text } : {}), ...(source ? { source } : {}), again });
+    if (open && !input.clockSkew) {
+      const again = { ...open, at: now().toISOString(), tries: open.tries + 1 };
+      store.saveRequest(again);
+      return answer(again, true);
+    }
+    if (input.clockSkew) {
+      if (!open) throw new Error('No request without a known end for this act: ask its id without clockSkew');
+      const left = () => TRY_RUNS_MS - (now().getTime() - Date.parse(open.at));
+      if (left() > 0) await (deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(Math.min(left(), 20_000));
+      if (left() > 0) throw new Error(`An earlier try may still be running: ask again in ${Math.ceil(left() / 1000)} s, and go on with the other events meanwhile`);
+    }
+    const text = input.text ?? open?.text;
+    if (act !== 'repost' && !text) throw new Error(`The text of the ${act} is needed: a later try sends the same`);
+    const at = now().toISOString();
+    const universe = input.universe ?? open?.universe, source = input.source ?? open?.source;
+    const made: OpenRequest = { requestId: uuidv7(now().getTime()), eventId: event.id, version, act, ...(universe ? { universe } : {}), ...(text ? { text } : {}), ...(source ? { source } : {}), firstAt: at, at, tries: 1 };
+    store.tx(() => {
+      if (open) store.settleRequest(open.requestId);
+      // A change that was refused, or lost, gives way to the reply that tells the same update: a change done twice is one change.
+      if (act === 'reply') for (const r of store.openRequests(event.id)) if (r.act === 'edit' && r.version === version) store.settleRequest(r.requestId);
+      store.saveRequest(made);
+    });
+    return answer(made, false);
+  } finally { store.close(); }
+}
+
+const ACT_OF: Partial<Record<PublicationStatus, Act>> = { published: 'post', edited: 'edit', update_reply: 'reply', reposted: 'repost' };
+
+/** The request a record is about: the one named, else the only open one it can be; undefined when there is none; an error when it could be several. */
+export function requestOf(launch: Launch, input: { eventId: string; summaryVersion: number; status: PublicationStatus; requestId?: string }): OpenRequest | undefined {
+  const store = openStore(launch);
+  try {
+    const all = store.openRequests(store.resolve(input.eventId));
+    if (input.requestId) return all.find((r) => r.requestId === input.requestId);
+    const act = ACT_OF[input.status];
+    const candidates = all.filter((r) => r.version === input.summaryVersion && (!act || r.act === act));
+    if (candidates.length > 1) throw new Error(`Several requests of ${input.eventId} have no known end (${candidates.map((r) => `${r.act}${r.universe ? ` ${r.universe}` : ''}`).join(', ')}): give the requestId of this one. Nothing was recorded`);
+    return candidates[0];
+  } finally { store.close(); }
+}
+
+export function recordPublication(launch: Launch, input: { eventId: string; postId: string; summaryVersion: number; text: string; status: PublicationStatus; confirmed?: boolean; requestId?: string }) {
   const store = openStore(launch);
   try {
     const event = store.getEvent(input.eventId);
@@ -400,7 +509,9 @@ export function recordPublication(launch: Launch, input: { eventId: string; post
     const at = new Date().toISOString();
     const sources = store.articlesOf(event.id).map((a) => a.url);
     store.tx(() => {
-      store.addPublication({ ...input, eventId: event.id, verification: event.verification, sources, recordedAt: at });
+      const { requestId, ...publication } = input;
+      store.addPublication({ ...publication, eventId: event.id, verification: event.verification, sources, recordedAt: at });
+      if (requestId) store.settleRequest(requestId);
       if (input.status !== 'failed' && input.status !== 'drafted') {
         const { mergedFrom: _m, ...rest } = event;
         store.saveEvent({ ...rest, status: 'published', published: { postId: event.published?.postId ?? input.postId, summaryVersion: input.summaryVersion, outlets: event.outlets, verification: event.verification, title: event.title, at } });
@@ -411,16 +522,39 @@ export function recordPublication(launch: Launch, input: { eventId: string; post
   } finally { store.close(); }
 }
 
-export function markEvent(launch: Launch, id: string, status: 'skipped' | 'needs_review') {
+/**
+ * skipped, needs_review, or given_back: handed out and not begun (the run stops), it comes back at the next run. An event
+ * with a request whose end is not known is neither skipped nor given back: its post may be out.
+ */
+export function markEvent(launch: Launch, id: string, status: 'skipped' | 'needs_review' | 'given_back') {
   const store = openStore(launch);
   try {
     const event = store.getEvent(id);
     if (!event) throw new Error(`Unknown event ${id} in ${launch.name}`);
-    store.setStatus(event.id, status);
-    // A skipped or held event gives its hand-out back to the caps.
-    store.releaseHandouts(event.id);
+    const open = store.openRequests(event.id);
+    if (open.length && status !== 'needs_review') throw new Error(`The ${open.map((r) => r.act).join(' and the ')} of ${event.id} may be out: ask request_id and send the same request again. Left without an answer, the event comes back at a later run by itself`);
+    if (status !== 'given_back') store.setStatus(event.id, status);
+    // An event not published gives its hand-out back to the caps; one that may be out keeps it.
+    if (!open.length) store.releaseHandouts(event.id);
     store.writeEventFile(event.id);
     return store.getEvent(event.id);
+  } finally { store.close(); }
+}
+
+/** A human looked at the account: nothing of [id] is out. It comes back, as new or for its next update, with a new request. */
+export function reopenEvent(launch: Launch, id: string) {
+  const store = openStore(launch);
+  try {
+    const event = store.getEvent(id);
+    if (!event) throw new Error(`Unknown event ${id} in ${launch.name}`);
+    if (event.status !== 'needs_review') throw new Error(`${event.id} is ${event.status}, not needs_review: nothing to reopen`);
+    store.tx(() => {
+      for (const r of store.openRequests(event.id)) store.settleRequest(r.requestId);
+      store.releaseHandouts(event.id);
+      store.setStatus(event.id, event.published ? 'published' : 'open');
+    });
+    store.writeEventFile(event.id);
+    return store.getEvent(event.id)!;
   } finally { store.close(); }
 }
 

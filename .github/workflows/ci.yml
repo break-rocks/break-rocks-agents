@@ -1,7 +1,7 @@
 name: CI
 
-# The news kit: lint (with the check that no internal reference enters this public repository), types, unit
-# tests and the build, on every push to main and every pull request.
+# The news kit: lint (with the checks of news/scripts: no internal reference enters this public repository, no
+# failure is hidden), types, unit tests and the build, on every push to main and every pull request.
 
 on:
   push:

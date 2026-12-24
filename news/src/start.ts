@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { resolve } from 'node:path';
-import type { Cli, LocalAgent } from './cli.js';
+import { KIT_INTERACTIONS, limitFlags, type AgentLimits, type Cli, type LocalAgent } from './cli.js';
 import { THEMES, answersFromFile, answersSchema, launchExists, scopeValues, splitCommand, type StartAnswers, type Theme } from './setup.js';
 
 export interface Flags { [k: string]: string | boolean | string[] | undefined }
@@ -94,8 +94,8 @@ export async function checkUniverse(cmd: string, address: string, env: NodeJS.Pr
     const u = doc.universe ?? {};
     return {
       address, universe, exists: u.exists === true,
-      // agentsForbidden / agentPostsForbidden may not exist yet; absent means unknown.
-      ...(typeof u.agentsForbidden === 'boolean' || typeof u.agentPostsForbidden === 'boolean' ? { agentsForbidden: u.agentsForbidden === true || u.agentPostsForbidden === true } : {}),
+      // Absent (a CLI older than the field): unknown, told as such.
+      ...(typeof u.agentPostsForbidden === 'boolean' ? { agentsForbidden: u.agentPostsForbidden } : {}),
       myRole: (u.myRole as string | null | undefined) ?? null,
     };
   } catch (e) { return { address, universe, error: (e as Error).message }; }
@@ -104,7 +104,7 @@ export async function checkUniverse(cmd: string, address: string, env: NodeJS.Pr
 export function describeCheck(c: UniverseCheck): string {
   if (c.error) return `${c.address}: not checked (${c.error})`;
   if (!c.exists) return `${c.address}: ${c.universe} does not exist`;
-  const agents = c.agentsForbidden === undefined ? 'agent rule unknown (no agentsForbidden field yet)' : c.agentsForbidden ? 'FORBIDS AGENTS' : 'agents allowed';
+  const agents = c.agentsForbidden === undefined ? 'agent rule unknown (no agentPostsForbidden in the answer: update the breakrocks CLI)' : c.agentsForbidden ? 'FORBIDS AGENTS' : 'agents allowed';
   return `${c.address}: exists, ${agents}${c.myRole ? `, your role ${c.myRole}` : ''}`;
 }
 
@@ -131,26 +131,37 @@ const whole = (v: string) => { const n = Number(v); if (!Number.isInteger(n) || 
 
 export interface StartContext { home: string; io?: Io; yes: boolean; skipUniverseCheck: boolean; show?: ShowUniverse; env?: NodeJS.ProcessEnv; existed: boolean; cli?: Cli }
 
+/** What the agent of a launch needs: the three interactions of this kit, in the universes of the launch (20 at most, the bound of break.rocks). */
+export function agentLimits(addresses: string[]): AgentLimits {
+  const universes = [...new Set(addresses.map(universeOf))];
+  if (universes.length > 20) throw new Error(`An agent is held to 20 universes at most (this launch has ${universes.length}): make several launches`);
+  return { interactions: KIT_INTERACTIONS, universes };
+}
+
 const legacy = (i: StartAnswers['identity'] | undefined) => !!(i?.operatorId || i?.agentId || i?.keyFile);
 
 /**
  * The local agent of the launch: --agent, else asked among `breakrocks agents local` (or a new one made
  * with `breakrocks agents create`); with --yes, the only local agent when there is one. Its environment
- * comes with it. Deprecated identities (--operator-id…) are kept as given.
+ * comes with it. A new one is restricted to what this kit does in the [universes] of the launch; one that
+ * exists keeps its restrictions, and the command that sets these is told. Deprecated identities
+ * (--operator-id…) are kept as given.
  */
-export async function chooseAgent(given: StartAnswers['identity'] | undefined, ctx: StartContext): Promise<StartAnswers['identity']> {
+export async function chooseAgent(given: StartAnswers['identity'] | undefined, ctx: StartContext, universes: string[]): Promise<StartAnswers['identity']> {
   if (legacy(given) && !given?.agent) return given!;
   const cli = ctx.cli;
   const print = (s: string) => (ctx.io ?? { print: (x: string) => console.log(x) }).print(s);
+  const kept = (name: string) => { if (universes.length) print(`  ${name} keeps the restrictions it has. To hold it to this launch: breakrocks agents restrict ${name} ${limitFlags({ interactions: KIT_INTERACTIONS, universes: [...new Set(universes.map(universeOf))] }).join(' ')}`); };
   let agents: LocalAgent[] = [];
   if (cli) { try { agents = await cli.localAgents(); } catch (e) { if (!given?.agent) throw e; print(`  ${(e as Error).message}`); } }
   if (given?.agent) {
     const found = agents.find((x) => x.name === given.agent);
     if (cli && !found) throw new Error(`No local agent "${given.agent}": breakrocks agents local lists them; breakrocks agents create ${given.agent} makes one`);
+    if (cli) kept(given.agent);
     return { agent: given.agent, ...(found ? { env: found.env } : given.env ? { env: given.env } : {}) };
   }
   if (ctx.yes || !ctx.io) {
-    if (agents.length === 1) { print(`Agent: ${agents[0]!.name} (${agents[0]!.env}), the only local agent.`); return { agent: agents[0]!.name, env: agents[0]!.env }; }
+    if (agents.length === 1) { print(`Agent: ${agents[0]!.name} (${agents[0]!.env}), the only local agent.`); kept(agents[0]!.name); return { agent: agents[0]!.name, env: agents[0]!.env }; }
     throw new Error(agents.length ? `Missing --agent: one of ${agents.map((x) => x.name).join(', ')} (breakrocks agents local)` : 'Missing --agent: no local agent yet; make one with breakrocks agents create <name> (the operator signed in), then pass --agent <name>');
   }
   const io = ctx.io;
@@ -158,10 +169,11 @@ export async function chooseAgent(given: StartAnswers['identity'] | undefined, c
   agents.forEach((x, i) => io.print(`  ${i + 1}. ${x.name}  ${x.env}  ${x.agentId}`));
   io.print(`  ${agents.length + 1}. a new one (breakrocks agents create <name>)`);
   const pick = await askUntil(io, 'Agent', agents.length ? '1' : String(agents.length + 1), (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > agents.length + 1) throw new Error(`1 to ${agents.length + 1}`); return n; });
+  if (pick <= agents.length) kept(agents[pick - 1]!.name);
   if (pick <= agents.length) return { agent: agents[pick - 1]!.name, env: agents[pick - 1]!.env };
   const name = await askUntil(io, 'Name of the new agent (letters, digits, ".", "_", "-")', undefined, (v) => { if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(v)) throw new Error('2 to 32 letters, digits, ".", "_" or "-"'); return v; });
   if (!cli) throw new Error('No breakrocks CLI to create an agent with');
-  await cli.createAgent(name);
+  await cli.createAgent(name, agentLimits(universes));
   const made = (await cli.localAgents()).find((x) => x.name === name);
   if (!made) throw new Error(`breakrocks agents create ${name} did not keep a local agent`);
   return { agent: made.name, env: made.env };
@@ -190,7 +202,6 @@ export async function completeAnswers(given: Partial<StartAnswers>, ctx: StartCo
       return t as Theme[];
     });
   }
-  a.identity = await chooseAgent(a.identity, ctx);
   a.universes = { ...a.universes };
   const env = ctx.env ?? process.env;
   for (const theme of a.themes) {
@@ -210,6 +221,8 @@ export async function completeAnswers(given: Partial<StartAnswers>, ctx: StartCo
       a.universes[theme] = [];
     }
   }
+  // After the universes: a new agent is made for them only.
+  a.identity = await chooseAgent(a.identity, ctx, a.themes.flatMap((t) => a.universes![t] ?? []));
   if (!ctx.yes && io) {
     if (given.every === undefined) a.every = await askUntil(io, 'Collection frequency (e.g. 15m, 30m, 1h)', '30m', freq);
     if (given.perHour === undefined) a.perHour = await askUntil(io, 'Posts per hour at most', '4', whole);
