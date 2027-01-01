@@ -1,4 +1,4 @@
-// The loop of the visit routes agent: the prompt of the break.rocks CLI (experiences visit prompt), one run of the
+// The loop of the visit routes agent: the prompt of the Break Rocks CLI (experiences visit prompt), one run of the
 // person's own AI, the draft saved, then experiences visit build, which finds each stage on the map. An ambiguous or
 // unknown stage is the person's choice, asked in the terminal (never picked by the agent nor by the AI); without a
 // terminal the run stops with the list. The visit experience is created, private, only after the person says yes

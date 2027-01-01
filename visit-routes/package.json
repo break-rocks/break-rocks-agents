@@ -1,7 +1,7 @@
 {
   "name": "@break-rocks/visit-routes-agent",
   "version": "0.1.0",
-  "description": "Visit routes agent kit for break.rocks: your own AI plans a visit route, the break.rocks CLI finds each stage on the map and makes it a private visit experience.",
+  "description": "Visit routes agent kit for Break Rocks: your own AI plans a visit route, the Break Rocks CLI finds each stage on the map and makes it a private visit experience.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",

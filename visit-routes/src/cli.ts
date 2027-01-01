@@ -1,5 +1,5 @@
-// breakrocks-visit-routes: plans a visit route with your own AI and makes it a private visit experience of break.rocks
-// through the break.rocks CLI. Usage: breakrocks-visit-routes plan --request "<what>" [options] (--help).
+// breakrocks-visit-routes: plans a visit route with your own AI and makes it a private visit experience of Break Rocks
+// through the Break Rocks CLI. Usage: breakrocks-visit-routes plan --request "<what>" [options] (--help).
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
@@ -9,7 +9,7 @@ import { plan, type Exec, type Io } from './plan.js';
 
 export const HELP = `breakrocks-visit-routes plan --request "<what>" [options]
 
-Plans a visit route with your own AI, finds each stage on the map of break.rocks, and creates it as a
+Plans a visit route with your own AI, finds each stage on the map of Break Rocks, and creates it as a
 private visit experience of yours once you say yes (nothing is ever published by this kit).
 
   --request <text>          what the visit is ("Paris in 5 days: monuments, museums")

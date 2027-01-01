@@ -1,6 +1,6 @@
 # The manifest of the visit routes agent kit.
 name: visit-routes
-kind: bring-your-own-ai        # your AI writes the visit draft; the break.rocks CLI finds the stages on the map
+kind: bring-your-own-ai        # your AI writes the visit draft; the Break Rocks CLI finds the stages on the map
 status: prototype
 summary: A visit route planned by your own AI ("Paris in 5 days"), each stage a point of interest of the map, kept as a private visit experience.
 license: Apache-2.0
@@ -9,11 +9,11 @@ requires:
   breakrocks: ">= 0.69.0"      # experiences visit prompt and experiences visit build
 mcp:
   servers:
-    - name: breakrocks         # the break.rocks CLI: the only way the agent reaches break.rocks
+    - name: breakrocks         # the Break Rocks CLI: the only way the agent reaches Break Rocks
       command: breakrocks mcp --work-dir <folder>
   uses: [breakrocks_experiences_visit_prompt, breakrocks_experiences_visit_build, breakrocks_map_places_search, breakrocks_experiences_show]
   prompt: visit-route-prompt   # the MCP prompt of the CLI, in English or French
-# What the agent does on break.rocks, with your sign-in or a delegated agent acting for you:
+# What the agent does on Break Rocks, with your sign-in or a delegated agent acting for you:
 scopes:
   - read the map (the places search, 10 places a stage name, one search at a time)
   - check an experience document (writes nothing)

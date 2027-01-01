@@ -1,6 +1,6 @@
 # Any MCP client
 
-The kit needs no server of its own: the break.rocks CLI is the MCP server (`breakrocks mcp`), with the tools
+The kit needs no server of its own: the Break Rocks CLI is the MCP server (`breakrocks mcp`), with the tools
 `breakrocks_experiences_visit_prompt`, `breakrocks_experiences_visit_build` and `breakrocks_map_places_search`, and the
 MCP prompt `visit-route-prompt` (English or French). Give your AI [`../../prompts/agent.md`](../../prompts/agent.md)
 as its instructions.

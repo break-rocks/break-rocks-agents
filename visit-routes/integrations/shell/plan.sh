@@ -1,5 +1,5 @@
 #!/bin/sh
-# A visit route without the kit: the prompt of the break.rocks CLI, your AI, then the map.
+# A visit route without the kit: the prompt of the Break Rocks CLI, your AI, then the map.
 # Usage: plan.sh "<request>" <south,west,north,east> [days]
 # Set AI to the command that prints your AI's answer to a prompt given as its last argument (default: claude -p).
 set -eu

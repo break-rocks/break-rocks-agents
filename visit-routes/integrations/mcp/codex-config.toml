@@ -1,4 +1,4 @@
-# ~/.codex/config.toml: the break.rocks CLI as an MCP server of Codex.
+# ~/.codex/config.toml: the Break Rocks CLI as an MCP server of Codex.
 # Add "--agent", "<name>" to the args to act as a delegated agent of yours.
 [mcp_servers.breakrocks]
 command = "breakrocks"

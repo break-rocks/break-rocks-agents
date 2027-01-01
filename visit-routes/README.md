@@ -1,14 +1,14 @@
 # Visit routes agent kit
 
-A prototype kit to plan **visit routes** on [break.rocks](https://break.rocks) with **your own AI**: "Paris in 5 days:
-monuments, museums", "a 2-hour walk in Lisbon". Your AI writes the plan; the break.rocks CLI finds every stage on the
+A prototype kit to plan **visit routes** on [Break Rocks](https://break.rocks) with **your own AI**: "Paris in 5 days:
+monuments, museums", "a 2-hour walk in Lisbon". Your AI writes the plan; the Break Rocks CLI finds every stage on the
 map of the platform, checks it, and, once you say yes, keeps it as a **private visit experience** of yours. You
 publish it yourself, when you want, after the experience check of the platform.
 
 | Part | Who | What |
 |---|---|---|
 | your AI (Claude, ChatGPT or Codex, a local model) | follows the prompt of `breakrocks experiences visit prompt` | writes a visit draft: a title, an instruction, the days, the stages by name, short notes |
-| `breakrocks experiences visit build` (the break.rocks CLI, 0.69 or later) | the map and the platform | finds each stage with the places search, lists what you must choose, checks, and creates with `--yes`, private |
+| `breakrocks experiences visit build` (the Break Rocks CLI, 0.69 or later) | the map and the platform | finds each stage with the places search, lists what you must choose, checks, and creates with `--yes`, private |
 | `breakrocks-visit-routes` (this kit, optional) | a small runner, no AI of its own | runs your AI, asks you about ambiguous stages in the terminal, asks before creating |
 
 Status: **prototype**. Read [Limits](#limits) first.
@@ -17,7 +17,7 @@ Status: **prototype**. Read [Limits](#limits) first.
 
 ```sh
 npm i -g breakrocks && breakrocks login          # or: a delegated agent, below
-cd agents/visit-routes && npm ci && npm run build
+git clone https://github.com/break-rocks/break-rocks-agents && cd break-rocks-agents/visit-routes && npm ci && npm run build
 node dist/index.js plan --runner claude --language fr --days 5 \
   --request "Paris en 5 jours : monuments, musées, un marché pour déjeuner" \
   --bounds 48.815,2.224,48.902,2.470

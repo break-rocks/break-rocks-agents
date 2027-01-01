@@ -1,4 +1,4 @@
-// The example drafts keep to the format of the visit draft (breakrocks.visit-draft/1) and to the limits the break.rocks
+// The example drafts keep to the format of the visit draft (breakrocks.visit-draft/1) and to the limits the Break Rocks
 // CLI checks (experiences visit build, then the experience template of visit/1): fields, 1 to 30 days and stages,
 // texts in visible characters (title 100, instruction 500, notes 200), English always given.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -46,4 +46,14 @@ describe('the example drafts', () => {
       expect(new Set(d.stages.map((s) => s.name)).size).toBe(d.stages.length);
     });
   }
+});
+
+describe('the texts of the kit', () => {
+  // The product is named Break Rocks in a sentence; its domain name appears only in an address (https://break.rocks).
+  const kit = join(import.meta.dirname, '..');
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (['node_modules', 'dist'].includes(d.name) ? [] : d.isDirectory() ? files(join(dir, d.name)) : /\.(md|ts|json|yaml|toml|sh)$/.test(d.name) && d.name !== 'package-lock.json' ? [join(dir, d.name)] : []));
+  it('never name the product by its domain name in a sentence', () => {
+    const found = files(kit).flatMap((f) => readFileSync(f, 'utf8').split('\n').filter((line) => /(?<![/\w])break\.rocks(?![\w/.-]*\))/.test(line.replace(/https:\/\/break\.rocks\S*/g, ''))).map((line) => `${f}: ${line.trim()}`));
+    expect(found).toEqual([]);
+  });
 });
