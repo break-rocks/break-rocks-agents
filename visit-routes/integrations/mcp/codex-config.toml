@@ -1,0 +1,5 @@
+# ~/.codex/config.toml: the break.rocks CLI as an MCP server of Codex.
+# Add "--agent", "<name>" to the args to act as a delegated agent of yours.
+[mcp_servers.breakrocks]
+command = "breakrocks"
+args = ["mcp", "--work-dir", "/path/to/visit-routes-work"]

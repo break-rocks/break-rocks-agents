@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "breakrocks": { "command": "breakrocks", "args": ["mcp", "--work-dir", "/path/to/visit-routes-work"] }
+  }
+}
