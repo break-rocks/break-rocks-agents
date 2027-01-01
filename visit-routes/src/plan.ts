@@ -84,6 +84,9 @@ export async function plan(io: Io, o: PlanOptions): Promise<PlanOutcome> {
   const ai = await io.exec(renderTemplate(template, { prompt: prompt.prompt, model: o.model ?? DEFAULT_LOCAL_MODEL }));
   if (ai.code !== 0) return { status: 'failed', draftFile: o.draftFile, why: `the AI runner exited ${ai.code}: ${ai.stderr.trim().slice(0, 300)}` };
   let draft = draftOf(ai.stdout);
+  // A place is the person's choice, never the AI's: a placeId in its answer is taken out (the map search decides, then
+  // the person for an ambiguous stage).
+  if (Array.isArray(draft.stages)) draft = { ...draft, stages: draft.stages.map((s: unknown) => { if (!s || typeof s !== 'object' || Array.isArray(s)) return s; const { placeId: _ai, ...rest } = s as Record<string, unknown>; return rest; }) };
   if (o.bounds && !draft.bounds) draft = { ...draft, bounds: o.bounds };
 
   for (let round = 1; ; round++) {
@@ -106,7 +109,10 @@ export async function plan(io: Io, o: PlanOptions): Promise<PlanOutcome> {
       draft = changed;
       continue;
     }
-    // checked: every stage on the map, the platform's check passed, nothing created yet.
+    // checked: every stage on the map, the platform's check passed, nothing created yet. What would be created is
+    // shown before the question: its address (its owner) and the place of the map of each stage.
+    io.print(`Would create ${r.experience?.address ?? 'the visit experience'}, ${r.experience?.visibility ?? 'PRIVATE'}, with ${r.stages.length} stage${r.stages.length === 1 ? '' : 's'}:`);
+    for (const s of r.stages) io.print(`  ${s.stage + 1}. ${s.name}: ${s.place?.name ?? '?'}${s.place?.id ? ` [${s.place.id}]` : ''}`);
     const go = o.yes || (io.ask ? /^(y|yes|o|oui)$/i.test((await io.ask('Create this visit experience, private? [y/N] ')).trim()) : false);
     if (!go) return { status: 'checked', draftFile: o.draftFile, why: 'nothing created: run it again with --yes, or breakrocks experiences visit build <draft> --yes' };
     const { code, answer: made } = await breakrocks<BuildResult>(io, o, ['experiences', 'visit', 'build', o.draftFile, '--yes']);

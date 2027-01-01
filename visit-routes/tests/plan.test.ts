@@ -51,6 +51,23 @@ describe('the visit routes agent', () => {
     expect(calls.flat()).not.toContain('--visibility');
   });
 
+  it('shows the person what would be created, its address and each place of the map, before asking', async () => {
+    const { io, lines } = fakeIo([
+      { result: 'checked', resolved: 1, total: 1, stages: [found], experience: { address: '%paris*alfama', visibility: 'PRIVATE' } },
+    ], ['n']);
+    expect((await plan(io, options())).status).toBe('checked');
+    const text = lines.join('\n');
+    expect(text).toContain('Would create %paris*alfama, PRIVATE, with 1 stage:');
+    expect(text).toContain('  1. Sé de Lisboa: Sé de Lisboa [overture:se]');
+  });
+
+  it('never lets the AI choose a place: a placeId in its answer is taken out before the map is searched', async () => {
+    const withIds = { ...DRAFT, stages: [{ name: 'Sé de Lisboa' }, { name: 'Miradouro da Graça', placeId: 'overture:graca-2' }] };
+    const { io, files } = fakeIo([{ result: 'unresolved', resolved: 1, total: 2, stages: [found, ambiguous] }], undefined, JSON.stringify(withIds));
+    expect((await plan(io, options())).status).toBe('stopped');
+    expect(JSON.parse(files['draft.json']!).stages).toEqual([{ name: 'Sé de Lisboa' }, { name: 'Miradouro da Graça' }]);
+  });
+
   it('creates nothing when the person says no, or without a terminal and without --yes', async () => {
     const no = fakeIo([{ result: 'checked', resolved: 1, total: 1, stages: [found] }], ['n']);
     expect((await plan(no.io, options())).status).toBe('checked');
