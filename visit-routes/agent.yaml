@@ -22,7 +22,7 @@ never:
   - publish (publishing stays your own gesture, in the app or with breakrocks experiences publish)
   - choose a place for you (an ambiguous stage is always your choice)
   - call the visit generator of the platform (the AI and its cost are yours)
-agent_rights: none of the interaction rights (post, reply...) is needed
+agent_rights: post (it covers the experiences), no other
 settings:
   runner: claude | codex | ollama | custom (--runner, --runner-template, --model)
   agent: a local agent of the breakrocks CLI (--agent), else your own sign-in

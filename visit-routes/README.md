@@ -84,8 +84,9 @@ ollama: ollama run {model} {prompt}
 ## Permissions
 
 - **Who acts**: you, with your own sign-in (`breakrocks login`), or a **delegated agent** of yours
-  (`breakrocks agents create guide`, then `--agent guide`): it creates the visit experience for you, with the
-  Automated mark, and can never make it public. No interaction right (post, reply…) is needed.
+  (`breakrocks agents create guide --interactions post`, then `--agent guide`): it creates the visit experience for
+  you, with the Automated mark, and can never make it public. It needs the agent right `post` (which covers the
+  experiences) and no other.
 - **What it does**: reads the map (one places search per stage, 10 places at most each, one at a time; 30 stages at
   most), checks the document (writes nothing), creates one private visit experience after your yes.
 - **What it never does**: publish; choose a place for you; call the visit generator of the platform.
