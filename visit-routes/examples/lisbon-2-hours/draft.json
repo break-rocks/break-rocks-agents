@@ -1,0 +1,45 @@
+{
+  "format": "breakrocks.visit-draft/1",
+  "name": "lisbon-alfama-2-hours",
+  "bounds": "38.705,-9.140,38.720,-9.125",
+  "days": 1,
+  "order": "STRICT",
+  "title": {
+    "en": "Lisbon: Alfama in two hours"
+  },
+  "instruction": {
+    "en": "A two-hour walk uphill, from the cathedral to the castle, viewpoint after viewpoint. Steep lanes and stairs: wear good shoes. Check opening times before you go."
+  },
+  "warnings": [
+    "PHYSICAL_EFFORT"
+  ],
+  "stages": [
+    {
+      "name": "Sé de Lisboa",
+      "note": {
+        "en": "Start here: look for the rose window above the door."
+      }
+    },
+    {
+      "name": "Miradouro de Santa Luzia",
+      "radiusMetres": 40,
+      "note": {
+        "en": "Tiled panels and the river below."
+      }
+    },
+    {
+      "name": "Miradouro das Portas do Sol",
+      "radiusMetres": 40,
+      "note": {
+        "en": "The roofs of Alfama down to the water."
+      }
+    },
+    {
+      "name": "Castelo de São Jorge",
+      "radiusMetres": 150,
+      "note": {
+        "en": "Walk the ramparts for the widest view of the city."
+      }
+    }
+  ]
+}

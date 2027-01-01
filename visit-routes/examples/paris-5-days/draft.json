@@ -1,0 +1,174 @@
+{
+  "format": "breakrocks.visit-draft/1",
+  "name": "paris-in-5-days",
+  "language": "fr",
+  "bounds": "48.815,2.224,48.902,2.470",
+  "days": 5,
+  "order": "SUGGESTED",
+  "title": {
+    "fr": "Paris en 5 jours : monuments et musées",
+    "en": "Paris in 5 days: monuments and museums"
+  },
+  "instruction": {
+    "fr": "Cinq journées à pied, quatre étapes par jour, de l'île de la Cité à Montmartre. L'ordre est suggéré, pas imposé. Vérifiez horaires et réservations avant d'y aller : les lieux changent.",
+    "en": "Five days on foot, four stages a day, from the Île de la Cité to Montmartre. The order is suggested, not required. Check opening times and bookings before you go: places change."
+  },
+  "warnings": [
+    "PHYSICAL_EFFORT"
+  ],
+  "stages": [
+    {
+      "name": "Cathédrale Notre-Dame de Paris",
+      "wikidata": "Q2981",
+      "radiusMetres": 120,
+      "note": {
+        "fr": "Jour 1. Faites le tour par le square Jean-XXIII pour voir le chevet.",
+        "en": "Day 1. Walk round through the Square Jean-XXIII to see the apse."
+      }
+    },
+    {
+      "name": "Sainte-Chapelle",
+      "note": {
+        "fr": "Jour 1. Venez par temps clair : la lumière fait les vitraux.",
+        "en": "Day 1. Come on a bright day: the light makes the stained glass."
+      }
+    },
+    {
+      "name": "Conciergerie",
+      "note": {
+        "fr": "Jour 1. L'ancien palais royal, devenu prison sous la Révolution.",
+        "en": "Day 1. The former royal palace, a prison during the Revolution."
+      }
+    },
+    {
+      "name": "Pont Neuf",
+      "note": {
+        "fr": "Jour 1. Le plus vieux pont de Paris, malgré son nom.",
+        "en": "Day 1. The oldest bridge in Paris, whatever its name says."
+      }
+    },
+    {
+      "name": "Musée du Louvre",
+      "wikidata": "Q19675",
+      "radiusMetres": 200,
+      "note": {
+        "fr": "Jour 2. Choisissez une aile plutôt que de tout voir.",
+        "en": "Day 2. Pick one wing rather than trying to see it all."
+      }
+    },
+    {
+      "name": "Jardin des Tuileries",
+      "radiusMetres": 200,
+      "note": {
+        "fr": "Jour 2. Une pause entre deux musées, au bord des bassins.",
+        "en": "Day 2. A break between two museums, by the ponds."
+      }
+    },
+    {
+      "name": "Musée de l'Orangerie",
+      "note": {
+        "fr": "Jour 2. Les Nymphéas de Monet, dans deux salles ovales.",
+        "en": "Day 2. Monet's Water Lilies, in two oval rooms."
+      }
+    },
+    {
+      "name": "Place de la Concorde",
+      "radiusMetres": 150,
+      "note": {
+        "fr": "Jour 2. L'obélisque et la perspective jusqu'à l'Arc de Triomphe.",
+        "en": "Day 2. The obelisk and the view up to the Arc de Triomphe."
+      }
+    },
+    {
+      "name": "Tour Eiffel",
+      "wikidata": "Q243",
+      "radiusMetres": 150,
+      "note": {
+        "fr": "Jour 3. Le Champ-de-Mars offre le meilleur recul pour la photo.",
+        "en": "Day 3. The Champ-de-Mars gives the best distance for a photo."
+      }
+    },
+    {
+      "name": "Musée du quai Branly - Jacques Chirac",
+      "note": {
+        "fr": "Jour 3. Les arts d'Afrique, d'Asie, d'Océanie et des Amériques.",
+        "en": "Day 3. The arts of Africa, Asia, Oceania and the Americas."
+      }
+    },
+    {
+      "name": "Arc de Triomphe",
+      "radiusMetres": 100,
+      "note": {
+        "fr": "Jour 3. Passez par le souterrain, jamais par le rond-point.",
+        "en": "Day 3. Use the underpass, never cross the roundabout."
+      }
+    },
+    {
+      "name": "Musée d'Orsay",
+      "note": {
+        "fr": "Jour 3. Une ancienne gare ; regardez l'horloge du dernier étage.",
+        "en": "Day 3. A former railway station; look for the clock on the top floor."
+      }
+    },
+    {
+      "name": "Basilique du Sacré-Cœur",
+      "radiusMetres": 100,
+      "note": {
+        "fr": "Jour 4. Montez tôt le matin, avant la foule.",
+        "en": "Day 4. Go up early in the morning, before the crowds."
+      }
+    },
+    {
+      "name": "Place du Tertre",
+      "note": {
+        "fr": "Jour 4. La place des peintres de Montmartre.",
+        "en": "Day 4. The painters' square of Montmartre."
+      }
+    },
+    {
+      "name": "Musée de Montmartre",
+      "optional": true,
+      "note": {
+        "fr": "Jour 4. Si vous avez le temps : les ateliers et les jardins Renoir.",
+        "en": "Day 4. If you have time: the studios and the Renoir gardens."
+      }
+    },
+    {
+      "name": "Marché des Enfants Rouges",
+      "note": {
+        "fr": "Jour 4. Le plus vieux marché couvert de Paris, pour déjeuner.",
+        "en": "Day 4. The oldest covered market in Paris, for lunch."
+      }
+    },
+    {
+      "name": "Panthéon",
+      "note": {
+        "fr": "Jour 5. Le pendule de Foucault et la crypte.",
+        "en": "Day 5. Foucault's pendulum and the crypt."
+      }
+    },
+    {
+      "name": "Jardin du Luxembourg",
+      "radiusMetres": 250,
+      "note": {
+        "fr": "Jour 5. Une chaise au bord du grand bassin.",
+        "en": "Day 5. A chair by the large pond."
+      }
+    },
+    {
+      "name": "Musée Carnavalet",
+      "note": {
+        "fr": "Jour 5. L'histoire de Paris, dans deux hôtels du Marais.",
+        "en": "Day 5. The history of Paris, in two mansions of the Marais."
+      }
+    },
+    {
+      "name": "Place des Vosges",
+      "radiusMetres": 100,
+      "note": {
+        "fr": "Jour 5. La plus ancienne place planifiée de la ville, pour finir.",
+        "en": "Day 5. The oldest planned square in the city, to end with."
+      }
+    }
+  ]
+}

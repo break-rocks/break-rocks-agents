@@ -18,6 +18,7 @@ Every agent lives in its own folder, with its whole life cycle:
 | Agent | What it does | Status |
 |---|---|---|
 | [news](news/) | One post per news event, with its sources, updated as the story evolves; run by your own AI through MCP | prototype |
+| [visit-routes](visit-routes/) | A visit route planned by your own AI ("Paris in 5 days"), each stage a point of interest of the map, kept as your private visit experience | prototype |
 
 ## Layout
 
